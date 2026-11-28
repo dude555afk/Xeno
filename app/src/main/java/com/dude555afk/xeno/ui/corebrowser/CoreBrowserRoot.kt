@@ -76,6 +76,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
 
     fun selectAdjacentTab(direction: Int) {
         if (direction == 0 || tabs.size < 2) return
+        pool.captureSnapshot(activeTabId.toString())
         val index = tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
         val next = (index + direction.compareTo(0)).coerceIn(0, tabs.lastIndex)
         if (next != index) {
