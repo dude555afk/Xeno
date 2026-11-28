@@ -3,6 +3,8 @@ package com.dude555afk.xeno.ui.corebrowser
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,14 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -27,10 +37,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withFrameNanos
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 
 private val DockPlus = Color(0xFF566076)
@@ -80,7 +104,71 @@ fun HomeScreen(
 
 @Composable
 fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
-    Canvas(modifier.size((183f * s).dp, (151f * s).dp)) {
+    val rotation = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    Canvas(
+        modifier.size((183f * s).dp, (151f * s).dp)
+            .graphicsLayer {
+                rotationZ = rotation.value
+                transformOrigin = TransformOrigin(0.5f, 0.53f)
+            }
+            .pointerInput(Unit) {
+                val tracker = VelocityTracker()
+                var startAngle = 0f
+                var startTouchAngle = 0f
+                var tx = 0f
+                var ty = 0f
+                detectDragGestures(
+                    onDragStart = { point ->
+                        tracker.resetTracking()
+                        tracker.addPosition(android.os.SystemClock.uptimeMillis(), point)
+                        startAngle = rotation.value
+                        tx = point.x - size.width * 0.5f
+                        ty = point.y - size.height * 0.53f
+                        startTouchAngle = atan2(ty, tx)
+                    },
+                    onDrag = { change, _ ->
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        tx = change.position.x - size.width * 0.5f
+                        ty = change.position.y - size.height * 0.53f
+                        val touchAngle = atan2(ty, tx)
+                        val delta = (touchAngle - startTouchAngle) * (180f / PI.toFloat())
+                        scope.launch { rotation.snapTo(startAngle + delta) }
+                        change.consume()
+                    },
+                    onDragEnd = {
+                        val velocity = tracker.calculateVelocity()
+                        val omega0Deg = (((tx * velocity.y) - (ty * velocity.x)) /
+                            maxOf(1f, tx * tx + ty * ty)) * (180f / PI.toFloat())
+                        scope.launch {
+                            val spinStart = rotation.value
+                            var elapsedSec = 0f
+                            var lastFrame = 0L
+                            var lastBoundary = floor(spinStart / 45f).toInt()
+                            while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
+                                val frame = withFrameNanos { it }
+                                if (lastFrame != 0L) elapsedSec += (frame - lastFrame) / 1_000_000_000f
+                                lastFrame = frame
+                                val angle = spinStart + (omega0Deg / 1.15f) *
+                                    (1f - exp(-1.15f * elapsedSec))
+                                rotation.snapTo(angle)
+                                val boundary = floor(angle / 45f).toInt()
+                                val step = if (boundary >= lastBoundary) 1 else -1
+                                while (lastBoundary != boundary) {
+                                    lastBoundary += step
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                            rotation.animateTo(
+                                (rotation.value / 360f).roundToInt() * 360f,
+                                animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
+                            )
+                        }
+                    }
+                )
+            }
+    ) {
         val sx = size.width / 183f
         val sy = size.height / 151f
         val points = listOf(
@@ -89,7 +177,9 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
             Offset(25f, 148f), Offset(50f, 82f), Offset(4f, 34f), Offset(73f, 49f)
         )
         val path = Path().apply {
-            moveTo(points.first().x * sx, points.first().y * sy)
+            val first = points.first()
+            val last = points.last()
+            moveTo((last.x + first.x) * 0.5f * sx, (last.y + first.y) * 0.5f * sy)
             for (i in points.indices) {
                 val a = points[i]
                 val b = points[(i + 1) % points.size]
