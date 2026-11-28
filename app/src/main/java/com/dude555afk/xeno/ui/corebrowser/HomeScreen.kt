@@ -217,14 +217,37 @@ fun CoreBottomDock(
     onOpenTabs: () -> Unit,
     onNewSearch: () -> Unit,
     onRightAction: () -> Unit,
+    onSwipeTab: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { (72f * s).dp.toPx() }
+    var dragDistance by remember { mutableFloatStateOf(0f) }
+    val dockTilt by animateFloatAsState(
+        targetValue = if (browserMode) (-dragDistance / swipeThresholdPx * 15f).coerceIn(-15f, 12f) else 0f,
+        animationSpec = spring(stiffness = 360f, dampingRatio = 0.90f),
+        label = "dock-tab-scrub-tilt"
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .background(if (browserMode) Color(0xFF2D2E32) else Color.Transparent)
             .navigationBarsPadding()
             .height((85f * s).dp)
+            .then(if (browserMode) Modifier.pointerInput(swipeThresholdPx) {
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        dragDistance = (dragDistance + amount).coerceIn(-swipeThresholdPx * 1.5f, swipeThresholdPx * 1.5f)
+                    },
+                    onDragEnd = {
+                        val distance = dragDistance
+                        dragDistance = 0f
+                        if (abs(distance) >= swipeThresholdPx) onSwipeTab(if (distance < 0f) 1 else -1)
+                    },
+                    onDragCancel = { dragDistance = 0f }
+                )
+            } else Modifier)
     ) {
         IconButton(
             onClick = onOpenTabs,
@@ -238,14 +261,14 @@ fun CoreBottomDock(
                     Box(
                         Modifier.align(Alignment.Center).offset(x = (-5f * s).dp, y = (1f * s).dp)
                             .size((31f * s).dp, (42f * s).dp)
-                            .graphicsLayer(rotationZ = -9f)
+                            .graphicsLayer(rotationZ = (-9f + dockTilt).coerceIn(-15f, 12f))
                             .background(Color(0xFF2D2E32), RoundedCornerShape((7f * s).dp))
                             .border(1.5.dp, Color.White, RoundedCornerShape((7f * s).dp))
                     )
                     Box(
                         Modifier.align(Alignment.Center).offset(x = (6f * s).dp, y = (1f * s).dp)
                             .size((31f * s).dp, (42f * s).dp)
-                            .graphicsLayer(rotationZ = 8f)
+                            .graphicsLayer(rotationZ = (8f + dockTilt).coerceIn(-15f, 12f))
                             .background(Color(0xFF2D2E32), RoundedCornerShape((7f * s).dp))
                             .border(1.5.dp, Color.White, RoundedCornerShape((7f * s).dp))
                     )
