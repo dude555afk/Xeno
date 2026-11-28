@@ -163,7 +163,6 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onNewSearch = { screen = CoreScreen.SEARCH },
             isPinned = activeTab.pinned,
             onSwipeTab = ::selectAdjacentTab,
-            onSwipeTab = ::selectAdjacentTab,
             onTogglePin = { pinned ->
                 val index = tabs.indexOfFirst { it.id == activeTabId }
                 if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
