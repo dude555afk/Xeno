@@ -166,7 +166,7 @@ fun TabSwitcherScreen(
             CoreBottomDock(
                 s = s,
                 browserMode = false,
-                onOpenTabs = onDismiss,
+                onOpenTabs = { exitThen(onDismiss) },
                 onNewSearch = { exitThen(onNewSearch) },
                 onRightAction = { exitThen(onDismiss) }
             )
