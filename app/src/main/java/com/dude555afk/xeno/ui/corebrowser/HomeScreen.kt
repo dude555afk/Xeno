@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.core.Animatable
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.withFrameNanos
 import kotlin.math.PI
@@ -107,12 +109,9 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
     val rotation = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    var spinJob by remember { mutableStateOf<Job?>(null) }
     Canvas(
         modifier.size((183f * s).dp, (151f * s).dp)
-            .graphicsLayer {
-                rotationZ = rotation.value
-                transformOrigin = TransformOrigin(0.5f, 0.53f)
-            }
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
                 var startAngle = 0f
@@ -123,6 +122,8 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                 var ty = 0f
                 detectDragGestures(
                     onDragStart = { point ->
+                        spinJob?.cancel()
+                        spinJob = null
                         tracker.resetTracking()
                         tracker.addPosition(android.os.SystemClock.uptimeMillis(), point)
                         startAngle = rotation.value
@@ -150,7 +151,7 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                         val velocity = tracker.calculateVelocity()
                         val omega0Deg = (((tx * velocity.y) - (ty * velocity.x)) /
                             maxOf(1f, tx * tx + ty * ty)) * (180f / PI.toFloat())
-                        scope.launch {
+                        spinJob = scope.launch {
                             val spinStart = rotation.value
                             var elapsedSec = 0f
                             var lastFrame = 0L
@@ -174,8 +175,21 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                                 animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
                             )
                         }
+                    },
+                    onDragCancel = {
+                        spinJob?.cancel()
+                        spinJob = scope.launch {
+                            rotation.animateTo(
+                                (rotation.value / 360f).roundToInt() * 360f,
+                                animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
+                            )
+                        }
                     }
                 )
+            }
+            .graphicsLayer {
+                rotationZ = rotation.value
+                transformOrigin = TransformOrigin(0.5f, 0.53f)
             }
     ) {
         val sx = size.width / 183f
