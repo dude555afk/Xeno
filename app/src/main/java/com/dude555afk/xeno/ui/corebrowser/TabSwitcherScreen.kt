@@ -1,5 +1,6 @@
 package com.dude555afk.xeno.ui.corebrowser
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -87,6 +88,8 @@ fun TabSwitcherScreen(
             action()
         }
     }
+
+    BackHandler(enabled = true) { exitThen(onDismiss) }
 
     fun closeWithUndo(tab: CoreTab) {
         onClose(tab)
