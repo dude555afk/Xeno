@@ -159,9 +159,10 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             tabId = activeTabId,
             snapshot = snapshot,
             s = s,
-            onOpenTabs = { screen = CoreScreen.TABS },
+            onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
             isPinned = activeTab.pinned,
+            onSwipeTab = ::selectAdjacentTab,
             onSwipeTab = ::selectAdjacentTab,
             onTogglePin = { pinned ->
                 val index = tabs.indexOfFirst { it.id == activeTabId }
@@ -172,7 +173,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             if (activeTab.url.isBlank()) {
                 HomeScreen(
                     s = s,
-                    onOpenTabs = { screen = CoreScreen.TABS },
+                    onOpenTabs = ::openTabSwitcher,
                     onNewSearch = { screen = CoreScreen.SEARCH },
                     onSettings = {
                         Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
@@ -184,10 +185,11 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     tabId = activeTabId,
                     snapshot = snapshot,
                     s = s,
-                    onOpenTabs = { screen = CoreScreen.TABS },
+                    onOpenTabs = ::openTabSwitcher,
                     onNewSearch = { screen = CoreScreen.SEARCH },
                     isPinned = activeTab.pinned,
-                    onTogglePin = { pinned ->
+                    onSwipeTab = ::selectAdjacentTab,
+            onTogglePin = { pinned ->
                         val index = tabs.indexOfFirst { it.id == activeTabId }
                         if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
                     }
