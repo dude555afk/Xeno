@@ -39,6 +39,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
     var lastClosed by remember { mutableStateOf<ClosedTab?>(null) }
     val snapshots by pool.snapshots.collectAsState()
+    val tabSnapshots by pool.tabSnapshots.collectAsState()
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
     val snapshot = snapshots[activeTabId] ?: PageSnapshot(
         url = activeTab.url,
@@ -61,10 +62,26 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
 
     fun newTab(openSearch: Boolean) {
+        pool.captureSnapshot(activeTabId.toString())
         val tab = CoreTab(id = nextId++)
         tabs.add(tab)
         activeTabId = tab.id
         screen = if (openSearch) CoreScreen.SEARCH else CoreScreen.HOME
+    }
+
+    fun openTabSwitcher() {
+        tabs.forEach { pool.captureSnapshot(it.id.toString()) }
+        screen = CoreScreen.TABS
+    }
+
+    fun selectAdjacentTab(direction: Int) {
+        if (direction == 0 || tabs.size < 2) return
+        val index = tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+        val next = (index + direction.compareTo(0)).coerceIn(0, tabs.lastIndex)
+        if (next != index) {
+            activeTabId = tabs[next].id
+            screen = if (tabs[next].url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+        }
     }
 
     fun closeTab(tab: CoreTab) {
@@ -131,7 +148,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     when (screen) {
         CoreScreen.HOME -> HomeScreen(
             s = s,
-            onOpenTabs = { screen = CoreScreen.TABS },
+            onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
             onSettings = {
                 Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
@@ -145,6 +162,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onOpenTabs = { screen = CoreScreen.TABS },
             onNewSearch = { screen = CoreScreen.SEARCH },
             isPinned = activeTab.pinned,
+            onSwipeTab = ::selectAdjacentTab,
             onTogglePin = { pinned ->
                 val index = tabs.indexOfFirst { it.id == activeTabId }
                 if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
@@ -185,6 +203,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         }
         CoreScreen.TABS -> TabSwitcherScreen(
             tabs = tabs.toList(),
+            snapshots = tabSnapshots,
             activeTabId = activeTabId,
             s = s,
             onSelect = { selected ->

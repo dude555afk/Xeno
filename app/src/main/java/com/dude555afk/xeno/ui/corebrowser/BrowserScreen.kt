@@ -70,6 +70,7 @@ fun BrowserScreen(
     s: Float,
     onOpenTabs: () -> Unit,
     onNewSearch: () -> Unit,
+    onSwipeTab: (Int) -> Unit,
     isPinned: Boolean,
     onTogglePin: (Boolean) -> Unit
 ) {
@@ -134,7 +135,8 @@ fun BrowserScreen(
             browserMode = true,
             onOpenTabs = onOpenTabs,
             onNewSearch = onNewSearch,
-            onRightAction = { actionsVisible = true }
+            onRightAction = { actionsVisible = true },
+            onSwipeTab = onSwipeTab
         )
     }
 

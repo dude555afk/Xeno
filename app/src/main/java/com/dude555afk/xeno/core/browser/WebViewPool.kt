@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -15,6 +16,8 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +48,9 @@ class WebViewPool(context: Context) {
     private val webContexts = HashMap<Long, MutableContextWrapper>()
     private val views = LinkedHashMap<Long, WebView>()
     private val zoomLevels = HashMap<Long, Int>()
+    private val snapshotBitmaps = LinkedHashMap<String, Bitmap>()
+    private val _tabSnapshots = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    val tabSnapshots: StateFlow<Map<String, ImageBitmap>> = _tabSnapshots.asStateFlow()
     private val desktopSites = HashMap<Long, Boolean>()
     private val _snapshots = MutableStateFlow<Map<Long, PageSnapshot>>(emptyMap())
     val snapshots: StateFlow<Map<Long, PageSnapshot>> = _snapshots.asStateFlow()
@@ -73,6 +79,7 @@ class WebViewPool(context: Context) {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
 
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                    clearSnapshot(tabId.toString())
                     publish(tabId, view) {
                         copy(url = url, title = view.title.orEmpty(), progress = 0f, loading = true, favicon = favicon)
                     }
@@ -129,7 +136,38 @@ class WebViewPool(context: Context) {
     fun contains(tabId: Long): Boolean = views.containsKey(tabId)
 
     fun navigate(tabId: Long, url: String) {
+        clearSnapshot(tabId.toString())
         obtain(tabId).loadUrl(url)
+    }
+
+    /** Capture only on explicit tab-switcher/new-tab intent, never on scroll. */
+    fun captureSnapshot(tabId: String): ImageBitmap? {
+        _tabSnapshots.value[tabId]?.let { return it }
+        val id = tabId.toLongOrNull() ?: return null
+        val view = views[id] ?: return null
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) return null
+        return runCatching {
+            val scale = 0.4f
+            val bitmap = Bitmap.createBitmap(
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1),
+                Bitmap.Config.RGB_565
+            )
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale, scale)
+            view.draw(canvas)
+            snapshotBitmaps.put(tabId, bitmap)?.let { if (!it.isRecycled) it.recycle() }
+            val image = bitmap.asImageBitmap()
+            _tabSnapshots.update { it + (tabId to image) }
+            image
+        }.getOrNull()
+    }
+
+    private fun clearSnapshot(tabId: String) {
+        snapshotBitmaps.remove(tabId)?.let { if (!it.isRecycled) it.recycle() }
+        _tabSnapshots.update { it - tabId }
     }
 
     fun goBack(tabId: Long) { views[tabId]?.takeIf { it.canGoBack() }?.goBack() }
@@ -174,6 +212,7 @@ class WebViewPool(context: Context) {
                 view.destroy()
             }
         }
+        clearSnapshot(tabId.toString())
         zoomLevels.remove(tabId)
         desktopSites.remove(tabId)
         webContexts.remove(tabId)
@@ -182,6 +221,7 @@ class WebViewPool(context: Context) {
 
     fun destroyAll() {
         views.keys.toList().forEach(::destroy)
+        snapshotBitmaps.keys.toList().forEach(::clearSnapshot)
     }
 
     companion object {
