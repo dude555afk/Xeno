@@ -79,9 +79,12 @@ fun TabSwitcherScreen(
     val scope = rememberCoroutineScope()
     val headerTab = tabs.getOrNull(pagerState.currentPage)
     var visible by remember { mutableStateOf(false) }
+    var isExiting by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) { visible = true }
 
     fun exitThen(action: () -> Unit) {
+        if (isExiting) return
+        isExiting = true
         scope.launch {
             visible = false
             delay(190)
