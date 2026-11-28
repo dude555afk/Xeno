@@ -142,7 +142,6 @@ class WebViewPool(context: Context) {
 
     /** Capture only on explicit tab-switcher/new-tab intent, never on scroll. */
     fun captureSnapshot(tabId: String): ImageBitmap? {
-        _tabSnapshots.value[tabId]?.let { return it }
         val id = tabId.toLongOrNull() ?: return null
         val view = views[id] ?: return null
         val width = view.width
@@ -158,16 +157,16 @@ class WebViewPool(context: Context) {
             val canvas = Canvas(bitmap)
             canvas.scale(scale, scale)
             view.draw(canvas)
-            snapshotBitmaps.put(tabId, bitmap)?.let { if (!it.isRecycled) it.recycle() }
             val image = bitmap.asImageBitmap()
             _tabSnapshots.update { it + (tabId to image) }
+            snapshotBitmaps.put(tabId, bitmap)
             image
         }.getOrNull()
     }
 
     private fun clearSnapshot(tabId: String) {
-        snapshotBitmaps.remove(tabId)?.let { if (!it.isRecycled) it.recycle() }
         _tabSnapshots.update { it - tabId }
+        snapshotBitmaps.remove(tabId)
     }
 
     fun goBack(tabId: Long) { views[tabId]?.takeIf { it.canGoBack() }?.goBack() }
