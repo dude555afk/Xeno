@@ -117,6 +117,8 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                 val tracker = VelocityTracker()
                 var startAngle = 0f
                 var startTouchAngle = 0f
+                var lastTouchAngle = 0f
+                var accumulatedDragRadians = 0f
                 var tx = 0f
                 var ty = 0f
                 detectDragGestures(
@@ -127,13 +129,20 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                         tx = point.x - size.width * 0.5f
                         ty = point.y - size.height * 0.53f
                         startTouchAngle = atan2(ty, tx)
+                        lastTouchAngle = startTouchAngle
+                        accumulatedDragRadians = 0f
                     },
                     onDrag = { change, _ ->
                         tracker.addPosition(change.uptimeMillis, change.position)
                         tx = change.position.x - size.width * 0.5f
                         ty = change.position.y - size.height * 0.53f
                         val touchAngle = atan2(ty, tx)
-                        val delta = (touchAngle - startTouchAngle) * (180f / PI.toFloat())
+                        var deltaRadians = touchAngle - lastTouchAngle
+                        if (deltaRadians > PI) deltaRadians -= 2f * PI.toFloat()
+                        if (deltaRadians < -PI) deltaRadians += 2f * PI.toFloat()
+                        accumulatedDragRadians += deltaRadians
+                        lastTouchAngle = touchAngle
+                        val delta = accumulatedDragRadians * (180f / PI.toFloat())
                         scope.launch { rotation.snapTo(startAngle + delta) }
                         change.consume()
                     },
