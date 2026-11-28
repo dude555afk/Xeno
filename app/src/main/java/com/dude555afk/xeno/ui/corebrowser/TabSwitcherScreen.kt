@@ -1,5 +1,12 @@
 package com.dude555afk.xeno.ui.corebrowser
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -33,15 +40,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dude555afk.xeno.core.browser.CoreTab
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 private val TabHeaderTint = Color(0xFF998795)
@@ -49,6 +59,7 @@ private val TabHeaderTint = Color(0xFF998795)
 @Composable
 fun TabSwitcherScreen(
     tabs: List<CoreTab>,
+    snapshots: Map<String, ImageBitmap>,
     activeTabId: Long,
     s: Float,
     onSelect: (CoreTab) -> Unit,
@@ -65,6 +76,16 @@ fun TabSwitcherScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val headerTab = tabs.getOrNull(pagerState.currentPage)
+    var visible by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { visible = true }
+
+    fun exitThen(action: () -> Unit) {
+        scope.launch {
+            visible = false
+            delay(190)
+            action()
+        }
+    }
 
     fun closeWithUndo(tab: CoreTab) {
         onClose(tab)
@@ -78,6 +99,18 @@ fun TabSwitcherScreen(
         }
     }
 
+    AnimatedVisibility(
+        visible = visible,
+        modifier = Modifier.fillMaxSize(),
+        enter = fadeIn() + scaleIn(
+            initialScale = 0.6364f,
+            animationSpec = spring(stiffness = 350f, dampingRatio = 0.80f)
+        ),
+        exit = fadeOut() + scaleOut(
+            targetScale = 0.6364f,
+            animationSpec = spring(stiffness = 350f, dampingRatio = 0.80f)
+        )
+    ) {
     Box(Modifier.fillMaxSize()) {
         AmbientMeshBackdrop()
         Column(
@@ -124,7 +157,8 @@ fun TabSwitcherScreen(
                     TabPreviewCard(
                         tab = tab,
                         s = s,
-                        onSelect = { onSelect(tab) },
+                        snapshot = snapshots[tab.id.toString()],
+                        onSelect = { exitThen { onSelect(tab) } },
                         onClose = { closeWithUndo(tab) }
                     )
                 }
@@ -133,8 +167,8 @@ fun TabSwitcherScreen(
                 s = s,
                 browserMode = false,
                 onOpenTabs = onDismiss,
-                onNewSearch = onNewSearch,
-                onRightAction = onDismiss
+                onNewSearch = { exitThen(onNewSearch) },
+                onRightAction = { exitThen(onDismiss) }
             )
         }
         SnackbarHost(
@@ -142,12 +176,14 @@ fun TabSwitcherScreen(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = (92f * s).dp)
         )
     }
+    }
 }
 
 @Composable
 private fun TabPreviewCard(
     tab: CoreTab,
     s: Float,
+    snapshot: ImageBitmap?,
     onSelect: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -163,7 +199,7 @@ private fun TabPreviewCard(
         onClick = onSelect,
         modifier = Modifier
             .width((294f * s).dp)
-            .height((490f * s).dp)
+            .height((554f * s).dp)
             .graphicsLayer {
                 translationY = offset.value
                 alpha = (1f - abs(offset.value) / fadeDistancePx).coerceIn(0f, 1f)
@@ -194,39 +230,51 @@ private fun TabPreviewCard(
                     }
                 )
             },
-        shape = RoundedCornerShape((18f * s).dp),
+        shape = RoundedCornerShape((15f * s).dp),
         color = Color(0xFF202126),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF45464D))
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF3E3F43))
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().background(Color(0xFF202126)).padding((20f * s).dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                domain,
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = (16f * s).sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Column {
-                Text(
-                    tab.title.ifBlank { "New tab" },
-                    color = Color.White,
-                    fontSize = (20f * s).sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
+        Box(Modifier.fillMaxSize().background(Color(0xFF202126))) {
+            if (snapshot != null) {
+                Image(
+                    bitmap = snapshot,
+                    contentDescription = tab.title,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize()
                 )
-                Text(
-                    tab.url,
-                    color = Color.White.copy(alpha = 0.55f),
-                    fontSize = (12f * s).sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = (8f * s).dp)
-                )
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding((20f * s).dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        domain,
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = (16f * s).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Column {
+                        Text(
+                            tab.title.ifBlank { "New tab" },
+                            color = Color.White,
+                            fontSize = (20f * s).sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            tab.url,
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = (12f * s).sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = (8f * s).dp)
+                        )
+                    }
+                }
             }
         }
     }
