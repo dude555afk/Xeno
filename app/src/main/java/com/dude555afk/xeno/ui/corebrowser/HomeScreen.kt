@@ -25,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -113,9 +112,7 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
     val rotation = remember { Animatable(0f) }
     val offsetX = remember { Animatable(0f) }
     val offsetY = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    var spinJob by remember { mutableStateOf<Job?>(null) }
     Image(
         painter = painterResource(id = R.drawable.arc_search_logo),
         contentDescription = "Arc Search logo",

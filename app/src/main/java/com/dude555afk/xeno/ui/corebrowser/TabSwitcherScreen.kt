@@ -209,6 +209,7 @@ fun TabSwitcherScreen(
         )
     }
     }
+}
 
 @Composable
 private fun TabPreviewCard(
