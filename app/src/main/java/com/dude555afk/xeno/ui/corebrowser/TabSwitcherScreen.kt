@@ -180,7 +180,8 @@ fun TabSwitcherScreen(
                 browserMode = false,
                 onOpenTabs = { exitThen(onDismiss) },
                 onNewSearch = { exitThen(onNewSearch) },
-                onRightAction = { exitThen(onDismiss) }
+                onRightAction = { exitThen(onDismiss) },
+                modifier = Modifier.graphicsLayer { alpha = 1f - expandProgress }
             )
         }
     }
@@ -212,7 +213,7 @@ private fun TabPreviewCard(
             .width((294f * s).dp)
             .height((554f * s).dp)
             .graphicsLayer {
-                translationY = offset.value
+                translationY = if (offset.value < 0f) offset.value else 0f
                 val p = (offset.value / expandThresholdPx).coerceIn(0f, 1f)
                 scaleX = 1f + 0.571f * p
                 scaleY = 1f + 0.571f * p
@@ -232,18 +233,27 @@ private fun TabPreviewCard(
                             onClose()
                         } else if ((offset.value / expandThresholdPx).coerceIn(0f, 1f) > 0.35f) {
                             scope.launch {
-                                offset.animateTo(expandThresholdPx, tween(180, easing = FastOutSlowInEasing))
+                                offset.animateTo(expandThresholdPx, tween(180, easing = FastOutSlowInEasing)) {
+                                    onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
+                                }
                                 onSelect()
                             }
                         } else {
                             scope.launch {
-                                offset.animateTo(0f, animationSpec = spring(stiffness = 350f, dampingRatio = 0.86f))
+                                offset.animateTo(0f, animationSpec = spring(stiffness = 350f, dampingRatio = 0.86f)) {
+                                    onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
+                                }
                                 onExpandProgress(0f)
                             }
                         }
                     },
                     onDragCancel = {
-                        scope.launch { offset.animateTo(0f); onExpandProgress(0f) }
+                        scope.launch {
+                            offset.animateTo(0f) {
+                                onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
+                            }
+                            onExpandProgress(0f)
+                        }
                     }
                 )
             },

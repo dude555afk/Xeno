@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -83,9 +85,9 @@ fun BrowserScreen(
     var actionsVisible by remember { mutableStateOf(false) }
     var findVisible by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
-    var dockHidden by remember { mutableStateOf(false) }
+    var dockHidden by remember(tabId) { mutableStateOf(false) }
     val density = LocalDensity.current
-    val dockHeightPx = with(density) { (85f * s).dp.toPx() }
+    val fullDockHidePx = with(density) { (85f * s).dp.toPx() } + WindowInsets.navigationBars.getBottom(density).toFloat()
     val dockOffset = remember { androidx.compose.animation.core.Animatable(0f) }
     DisposableEffect(pool, tabId) {
         pool.onScrollDelta = { id, dy ->
@@ -96,55 +98,56 @@ fun BrowserScreen(
         }
         onDispose { pool.onScrollDelta = null }
     }
-    LaunchedEffect(dockHidden, dockHeightPx) {
-        dockOffset.animateTo(if (dockHidden) dockHeightPx else 0f, tween(220, easing = FastOutSlowInEasing))
+    LaunchedEffect(dockHidden, fullDockHidePx) {
+        dockOffset.animateTo(if (dockHidden) fullDockHidePx else 0f, tween(220, easing = FastOutSlowInEasing))
     }
 
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            WebViewHost(pool = pool, tabId = tabId, modifier = Modifier.fillMaxSize())
-            if (findVisible) {
-                Row(
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .background(BrowserSheet, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BasicTextField(
-                        value = findQuery,
-                        onValueChange = {
-                            findQuery = it
-                            if (it.isNotBlank()) pool.find(tabId, it) else pool.clearFind(tabId)
-                        },
-                        modifier = Modifier.weight(1f),
-                        cursorBrush = SolidColor(Color.White),
-                        singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                        decorationBox = { inner ->
-                            Box {
-                                if (findQuery.isEmpty()) Text("Find in page", color = Color.LightGray)
-                                inner()
-                            }
+    Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        WebViewHost(pool = pool, tabId = tabId, modifier = Modifier.fillMaxSize())
+        if (findVisible) {
+            Row(
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .background(BrowserSheet, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BasicTextField(
+                    value = findQuery,
+                    onValueChange = {
+                        findQuery = it
+                        if (it.isNotBlank()) pool.find(tabId, it) else pool.clearFind(tabId)
+                    },
+                    modifier = Modifier.weight(1f),
+                    cursorBrush = SolidColor(Color.White),
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                    decorationBox = { inner ->
+                        Box {
+                            if (findQuery.isEmpty()) Text("Find in page", color = Color.LightGray)
+                            inner()
                         }
-                    )
-                    IconButton(onClick = { pool.findNext(tabId, false) }) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Previous match", tint = Color.White)
                     }
-                    IconButton(onClick = { pool.findNext(tabId, true) }) {
-                        Icon(Icons.Rounded.ArrowForward, contentDescription = "Next match", tint = Color.White)
-                    }
-                    IconButton(onClick = {
-                        pool.clearFind(tabId)
-                        findQuery = ""
-                        findVisible = false
-                    }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close find", tint = Color.White)
-                    }
+                )
+                IconButton(onClick = { pool.findNext(tabId, false) }) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Previous match", tint = Color.White)
+                }
+                IconButton(onClick = { pool.findNext(tabId, true) }) {
+                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Next match", tint = Color.White)
+                }
+                IconButton(onClick = {
+                    pool.clearFind(tabId)
+                    findQuery = ""
+                    findVisible = false
+                }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close find", tint = Color.White)
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().graphicsLayer { translationY = dockOffset.value }) {
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .graphicsLayer { translationY = dockOffset.value }
+        ) {
             CoreBottomDock(
                 s = s, browserMode = true, onOpenTabs = onOpenTabs, onNewSearch = onNewSearch,
                 onRightAction = { actionsVisible = true }, onSwipeTab = onSwipeTab
