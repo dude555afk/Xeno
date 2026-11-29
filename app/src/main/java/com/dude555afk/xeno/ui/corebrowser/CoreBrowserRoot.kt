@@ -189,7 +189,6 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             tabId = activeTabId,
             snapshot = snapshot,
             s = s,
-            hasTabs = tabs.isNotEmpty(),
             onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
             isPinned = activeTab.pinned,
@@ -203,6 +202,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             if (activeTab.url.isBlank()) {
                 HomeScreen(
                     s = s,
+                    hasTabs = tabs.isNotEmpty(),
                     onOpenTabs = ::openTabSwitcher,
                     onNewSearch = { screen = CoreScreen.SEARCH },
                     onSettings = {
