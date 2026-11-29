@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -200,7 +202,6 @@ private fun TabPreviewCard(
     val closeThresholdPx = with(density) { (120f * s).dp.toPx() }
     val expandThresholdPx = with(density) { 180.dp.toPx() }
     val expandProgress = (offset.value / expandThresholdPx).coerceIn(0f, 1f)
-    androidx.compose.runtime.LaunchedEffect(expandProgress) { onExpandProgress(expandProgress) }
     val fadeDistancePx = with(density) { (520f * s).dp.toPx() }
     val maxSwipePx = with(density) { (700f * s).dp.toPx() }
     val domain = runCatching { android.net.Uri.parse(tab.url).host }
@@ -221,7 +222,10 @@ private fun TabPreviewCard(
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
-                        scope.launch { offset.snapTo((offset.value + dragAmount).coerceIn(-maxSwipePx, expandThresholdPx)) }
+                        scope.launch {
+                            offset.snapTo((offset.value + dragAmount).coerceIn(-maxSwipePx, expandThresholdPx))
+                            onExpandProgress((offset.value / expandThresholdPx).coerceIn(0f, 1f))
+                        }
                     },
                     onDragEnd = {
                         if (offset.value < -closeThresholdPx) {
@@ -233,18 +237,13 @@ private fun TabPreviewCard(
                             }
                         } else {
                             scope.launch {
-                                offset.animateTo(
-                                    0f,
-                                    animationSpec = androidx.compose.animation.core.spring(
-                                        stiffness = 350f,
-                                        dampingRatio = 0.86f
-                                    )
-                                )
+                                offset.animateTo(0f, animationSpec = spring(stiffness = 350f, dampingRatio = 0.86f))
+                                onExpandProgress(0f)
                             }
                         }
                     },
                     onDragCancel = {
-                        scope.launch { offset.animateTo(0f) }
+                        scope.launch { offset.animateTo(0f); onExpandProgress(0f) }
                     }
                 )
             },
