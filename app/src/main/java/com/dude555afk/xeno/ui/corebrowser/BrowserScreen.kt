@@ -220,12 +220,13 @@ private fun PageActionSheet(
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = (22f * s).dp)
                     .height((97f * s).dp)
-                    .background(BrowserTiles, RoundedCornerShape((15f * s).dp))
+                    .background(BrowserSheet, RoundedCornerShape((15f * s).dp))
                     .padding((2f * s).dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 ActionTile(
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(topStart = (13f * s).dp, bottomStart = (13f * s).dp),
                     label = if (isPinned) "Pinned" else "Pin",
                     selected = isPinned,
                     icon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
@@ -233,12 +234,14 @@ private fun PageActionSheet(
                 )
                 ActionTile(
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(0.dp),
                     label = "Find",
                     icon = { Icon(Icons.Rounded.FindInPage, contentDescription = null) },
                     onClick = onFind
                 )
                 ActionTile(
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(0.dp),
                     label = "Share",
                     icon = { Icon(Icons.Rounded.IosShare, contentDescription = null) },
                     onClick = {
@@ -251,6 +254,7 @@ private fun PageActionSheet(
                 )
                 ActionTile(
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(topEnd = (13f * s).dp, bottomEnd = (13f * s).dp),
                     label = if (snapshot.desktopSite) "Desktop on" else "Desktop",
                     selected = snapshot.desktopSite,
                     icon = { Icon(Icons.Rounded.DesktopWindows, contentDescription = null) },
@@ -259,22 +263,30 @@ private fun PageActionSheet(
             }
             Spacer(Modifier.height((34f * s).dp))
             Row(
-                modifier = Modifier.fillMaxWidth().height((56f * s).dp),
+                modifier = Modifier.fillMaxWidth().height((64f * s).dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = { zoom = (zoom - 10).coerceAtLeast(50); pool.zoom(tabId, zoom) }) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "Zoom out", tint = Color.White)
+                Column(verticalArrangement = Arrangement.Center) {
+                    Text(
+                        "Zoom",
+                        color = Color.White,
+                        fontSize = (18f * s).sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        zoom.toString() + "%",
+                        color = Color(0xFFE2E3E5),
+                        fontSize = (14f * s).sp
+                    )
                 }
-                Text(
-                    zoom.toString() + "%",
-                    color = Color.White,
-                    fontSize = (16f * s).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = (22f * s).dp)
-                )
-                IconButton(onClick = { zoom = (zoom + 10).coerceAtMost(200); pool.zoom(tabId, zoom) }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Zoom in", tint = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { zoom = (zoom + 10).coerceAtMost(200); pool.zoom(tabId, zoom) }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Zoom in", tint = Color.White)
+                    }
+                    IconButton(onClick = { zoom = (zoom - 10).coerceAtLeast(50); pool.zoom(tabId, zoom) }) {
+                        Icon(Icons.Rounded.Remove, contentDescription = "Zoom out", tint = Color.White)
+                    }
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -286,6 +298,7 @@ private fun PageActionSheet(
 @Composable
 private fun ActionTile(
     modifier: Modifier,
+    shape: RoundedCornerShape,
     label: String,
     selected: Boolean = false,
     icon: @Composable () -> Unit,
@@ -293,7 +306,7 @@ private fun ActionTile(
 ) {
     Column(
         modifier = modifier.fillMaxSize()
-            .background(if (selected) Color(0xFF555B68) else Color.Transparent, RoundedCornerShape(12.dp))
+            .background(if (selected) Color(0xFF555B68) else BrowserTiles, shape)
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
