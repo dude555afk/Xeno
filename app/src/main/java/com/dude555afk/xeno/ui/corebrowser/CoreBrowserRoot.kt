@@ -53,12 +53,10 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     var lastClosed by remember { mutableStateOf<ClosedTab?>(null) }
     val snapshots by pool.snapshots.collectAsState()
     val tabSnapshots by pool.tabSnapshots.collectAsState()
-    val activeTab = tabs.firstOrNull { it.id == activeTabId }
-        ?: tabs.firstOrNull()
-        ?: CoreTab(id = activeTabId)
+    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
     val snapshot = snapshots[activeTabId] ?: PageSnapshot(
-        url = activeTab.url,
-        title = activeTab.title
+        url = activeTab?.url.orEmpty(),
+        title = activeTab?.title.orEmpty()
     )
 
     LaunchedEffect(activeTabId, snapshot.url, snapshot.title) {
@@ -120,6 +118,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         pool.destroy(tab.id)
         if (tabs.size == 1) {
             tabs.clear()
+            activeTabId = 0L
             screen = CoreScreen.HOME
         } else {
             tabs.removeAt(index)
@@ -164,10 +163,10 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         }
     }
 
-    BackHandler(enabled = screen != CoreScreen.HOME || snapshot.canGoBack) {
+    BackHandler(enabled = screen != CoreScreen.HOME) {
         when (screen) {
-            CoreScreen.SEARCH -> screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-            CoreScreen.TABS -> screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            CoreScreen.SEARCH -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            CoreScreen.TABS -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
             CoreScreen.BROWSER -> if (snapshot.canGoBack) pool.goBack(activeTabId) else screen = CoreScreen.HOME
             CoreScreen.HOME -> Unit
         }
@@ -191,7 +190,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             s = s,
             onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
-            isPinned = activeTab.pinned,
+            isPinned = activeTab?.pinned ?: false,
             onSwipeTab = ::selectAdjacentTab,
             onTogglePin = { pinned ->
                 val index = tabs.indexOfFirst { it.id == activeTabId }
@@ -199,7 +198,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             }
         )
         CoreScreen.SEARCH -> {
-            if (activeTab.url.isBlank()) {
+            if (activeTab?.url.isNullOrBlank()) {
                 HomeScreen(
                     s = s,
                     hasTabs = tabs.isNotEmpty(),
@@ -217,7 +216,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     s = s,
                     onOpenTabs = ::openTabSwitcher,
                     onNewSearch = { screen = CoreScreen.SEARCH },
-                    isPinned = activeTab.pinned,
+                    isPinned = activeTab?.pinned ?: false,
                     onSwipeTab = ::selectAdjacentTab,
             onTogglePin = { pinned ->
                         val index = tabs.indexOfFirst { it.id == activeTabId }
@@ -228,7 +227,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             SearchBottomSheet(
                 s = s,
                 onDismiss = {
-                    screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+                    screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
                 },
                 onSubmit = ::submitSearch
             )
@@ -249,11 +248,12 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onClearAllTabs = {
                 tabs.toList().forEach { pool.destroy(it.id) }
                 tabs.clear()
+                activeTabId = 0L
                 lastClosed = null
                 screen = CoreScreen.HOME
             },
             onDismiss = {
-                screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+                screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
             }
         )
     }
