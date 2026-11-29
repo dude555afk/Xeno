@@ -85,6 +85,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
 
     fun openTabSwitcher() {
+        if (tabs.isEmpty()) return
         tabs.forEach { pool.captureSnapshot(it.id.toString()) }
         screen = CoreScreen.TABS
     }
@@ -140,6 +141,11 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
 
     fun submitSearch(target: String) {
         if (target.isBlank()) return
+        if (tabs.isEmpty()) {
+            val tab = CoreTab(id = nextId++)
+            tabs.add(tab)
+            activeTabId = tab.id
+        }
         val currentIndex = tabs.indexOfFirst { it.id == activeTabId }
         if (currentIndex >= 0) {
             val uri = android.net.Uri.parse(target)
