@@ -177,6 +177,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     when (screen) {
         CoreScreen.HOME -> HomeScreen(
             s = s,
+            hasTabs = tabs.isNotEmpty(),
             onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
             onSettings = {
@@ -188,6 +189,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             tabId = activeTabId,
             snapshot = snapshot,
             s = s,
+            hasTabs = tabs.isNotEmpty(),
             onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
             isPinned = activeTab.pinned,
@@ -244,6 +246,12 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onClose = ::closeTab,
             onUndoClose = ::undoClose,
             onNewSearch = { newTab(openSearch = true) },
+            onClearAllTabs = {
+                tabs.toList().forEach { pool.destroy(it.id) }
+                tabs.clear()
+                lastClosed = null
+                screen = CoreScreen.HOME
+            },
             onDismiss = {
                 screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
             }

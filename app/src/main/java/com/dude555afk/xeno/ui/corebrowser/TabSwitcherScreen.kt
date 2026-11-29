@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +28,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,6 +69,7 @@ fun TabSwitcherScreen(
     onClose: (CoreTab) -> Unit,
     onUndoClose: () -> Unit,
     onNewSearch: () -> Unit,
+    onClearAllTabs: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val activeIndex = tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
@@ -77,6 +81,8 @@ fun TabSwitcherScreen(
     val headerTab = tabs.getOrNull(pagerState.currentPage)
     var visible by remember { mutableStateOf(false) }
     var isExiting by remember { mutableStateOf(false) }
+    var hasClosedTab by remember { mutableStateOf(false) }
+    var expandProgress by remember { mutableFloatStateOf(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) { visible = true }
 
     fun exitThen(action: () -> Unit) {
@@ -119,7 +125,8 @@ fun TabSwitcherScreen(
                     .getOrNull()?.removePrefix("www.")?.takeIf { it.isNotBlank() } ?: "New tab"
                 androidx.compose.foundation.layout.Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.graphicsLayer { alpha = 1f - expandProgress }
                 ) {
                     Icon(
                         Icons.Rounded.Language,
@@ -155,8 +162,15 @@ fun TabSwitcherScreen(
                         s = s,
                         snapshot = snapshots[tab.id.toString()],
                         onSelect = { exitThen { onSelect(tab) } },
-                        onClose = { closeWithUndo(tab) }
+                        onClose = { hasClosedTab = true; closeWithUndo(tab) },
+                        onExpandProgress = { expandProgress = it }
                     )
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(visible = hasClosedTab, enter = fadeIn(), exit = fadeOut()) {
+                TextButton(onClick = { exitThen(onClearAllTabs) }, modifier = Modifier.height((48f * s).dp).graphicsLayer { alpha = 1f - expandProgress }) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = Color.White)
+                    Text("Clear All Tabs", color = Color.White, fontSize = (15f * s).sp, modifier = Modifier.padding(start = (8f * s).dp))
                 }
             }
             CoreBottomDock(
@@ -177,12 +191,16 @@ private fun TabPreviewCard(
     s: Float,
     snapshot: ImageBitmap?,
     onSelect: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onExpandProgress: (Float) -> Unit
 ) {
     val offset = remember(tab.id) { androidx.compose.animation.core.Animatable(0f) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val closeThresholdPx = with(density) { (120f * s).dp.toPx() }
+    val expandThresholdPx = with(density) { 180.dp.toPx() }
+    val expandProgress = (offset.value / expandThresholdPx).coerceIn(0f, 1f)
+    androidx.compose.runtime.LaunchedEffect(expandProgress) { onExpandProgress(expandProgress) }
     val fadeDistancePx = with(density) { (520f * s).dp.toPx() }
     val maxSwipePx = with(density) { (700f * s).dp.toPx() }
     val domain = runCatching { android.net.Uri.parse(tab.url).host }
@@ -194,17 +212,25 @@ private fun TabPreviewCard(
             .height((554f * s).dp)
             .graphicsLayer {
                 translationY = offset.value
-                alpha = (1f - abs(offset.value) / fadeDistancePx).coerceIn(0f, 1f)
+                val p = (offset.value / expandThresholdPx).coerceIn(0f, 1f)
+                scaleX = 1f + 0.571f * p
+                scaleY = 1f + 0.571f * p
+                alpha = if (offset.value < 0f) (1f - abs(offset.value) / fadeDistancePx).coerceIn(0f, 1f) else 1f
             }
             .pointerInput(tab.id) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
-                        scope.launch { offset.snapTo((offset.value + dragAmount).coerceIn(-maxSwipePx, 0f)) }
+                        scope.launch { offset.snapTo((offset.value + dragAmount).coerceIn(-maxSwipePx, expandThresholdPx)) }
                     },
                     onDragEnd = {
                         if (offset.value < -closeThresholdPx) {
                             onClose()
+                        } else if ((offset.value / expandThresholdPx).coerceIn(0f, 1f) > 0.35f) {
+                            scope.launch {
+                                offset.animateTo(expandThresholdPx, tween(180, easing = FastOutSlowInEasing))
+                                onSelect()
+                            }
                         } else {
                             scope.launch {
                                 offset.animateTo(
@@ -222,7 +248,7 @@ private fun TabPreviewCard(
                     }
                 )
             },
-        shape = RoundedCornerShape((15f * s).dp),
+        shape = RoundedCornerShape((15f * s * (1f - expandProgress)).dp),
         color = Color(0xFF202126),
         border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF3E3F43))
     ) {

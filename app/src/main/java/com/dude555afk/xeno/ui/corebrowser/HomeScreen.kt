@@ -87,6 +87,7 @@ fun AmbientMeshBackdrop(modifier: Modifier = Modifier) {
 @Composable
 fun HomeScreen(
     s: Float,
+    hasTabs: Boolean = true,
     onOpenTabs: () -> Unit,
     onNewSearch: () -> Unit,
     onSettings: () -> Unit
@@ -97,6 +98,7 @@ fun HomeScreen(
         CoreBottomDock(
             s = s,
             browserMode = false,
+            hasTabs = hasTabs,
             onOpenTabs = onOpenTabs,
             onNewSearch = onNewSearch,
             onRightAction = onSettings,
@@ -108,6 +110,8 @@ fun HomeScreen(
 @Composable
 fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
     val rotation = remember { Animatable(0f) }
+    val offsetX = remember { Animatable(0f) }
+    val offsetY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     var spinJob by remember { mutableStateOf<Job?>(null) }
@@ -137,8 +141,10 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                         lastTouchAngle = startTouchAngle
                         accumulatedDragRadians = 0f
                     },
-                    onDrag = { change, _ ->
+                    onDrag = { change, dragAmount ->
                         tracker.addPosition(change.uptimeMillis, change.position)
+                        scope.launch { offsetX.snapTo(offsetX.value + dragAmount.x) }
+                        scope.launch { offsetY.snapTo(offsetY.value + dragAmount.y) }
                         tx = change.position.x - size.width * 0.5f
                         ty = change.position.y - size.height * 0.53f
                         val touchAngle = atan2(ty, tx)
@@ -152,6 +158,10 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                         change.consume()
                     },
                     onDragEnd = {
+                        scope.launch {
+                            launch { offsetX.animateTo(0f, spring(stiffness = 260f, dampingRatio = 0.68f)) }
+                            launch { offsetY.animateTo(0f, spring(stiffness = 260f, dampingRatio = 0.68f)) }
+                        }
                         val velocity = tracker.calculateVelocity()
                         val omega0Deg = (((tx * velocity.y) - (ty * velocity.x)) /
                             maxOf(1f, tx * tx + ty * ty)) * (180f / PI.toFloat())
@@ -181,6 +191,10 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                         }
                     },
                     onDragCancel = {
+                        scope.launch {
+                            launch { offsetX.animateTo(0f, spring(stiffness = 260f, dampingRatio = 0.68f)) }
+                            launch { offsetY.animateTo(0f, spring(stiffness = 260f, dampingRatio = 0.68f)) }
+                        }
                         spinJob?.cancel()
                         spinJob = scope.launch {
                             rotation.animateTo(
@@ -192,6 +206,8 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                 )
             }
             .graphicsLayer {
+                translationX = offsetX.value
+                translationY = offsetY.value
                 rotationZ = rotation.value
                 transformOrigin = TransformOrigin(0.5f, 0.53f)
             }
@@ -202,6 +218,7 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
 fun CoreBottomDock(
     s: Float,
     browserMode: Boolean,
+    hasTabs: Boolean = true,
     onOpenTabs: () -> Unit,
     onNewSearch: () -> Unit,
     onRightAction: () -> Unit,
@@ -237,7 +254,7 @@ fun CoreBottomDock(
                 )
             } else Modifier)
     ) {
-        IconButton(
+        if (browserMode || hasTabs) IconButton(
             onClick = onOpenTabs,
             modifier = Modifier
                 .align(Alignment.CenterStart)

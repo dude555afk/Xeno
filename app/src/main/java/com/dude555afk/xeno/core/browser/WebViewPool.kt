@@ -54,6 +54,7 @@ class WebViewPool(context: Context) {
     private val desktopSites = HashMap<Long, Boolean>()
     private val _snapshots = MutableStateFlow<Map<Long, PageSnapshot>>(emptyMap())
     val snapshots: StateFlow<Map<Long, PageSnapshot>> = _snapshots.asStateFlow()
+    var onScrollDelta: ((tabId: Long, dy: Int) -> Unit)? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     fun obtain(tabId: Long): WebView {
@@ -75,6 +76,9 @@ class WebViewPool(context: Context) {
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             overScrollMode = WebView.OVER_SCROLL_NEVER
+            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                onScrollDelta?.invoke(tabId, scrollY - oldScrollY)
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
 

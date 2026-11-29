@@ -38,7 +38,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,18 +83,26 @@ fun BrowserScreen(
     var actionsVisible by remember { mutableStateOf(false) }
     var findVisible by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
+    var dockHidden by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val dockHeightPx = with(density) { (85f * s).dp.toPx() }
+    val dockOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    DisposableEffect(pool, tabId) {
+        pool.onScrollDelta = { id, dy ->
+            if (id == tabId) {
+                val dyDp = with(density) { dy.toDp().value }
+                if (dyDp > 12f) dockHidden = true else if (dyDp < -8f) dockHidden = false
+            }
+        }
+        onDispose { pool.onScrollDelta = null }
+    }
+    LaunchedEffect(dockHidden, dockHeightPx) {
+        dockOffset.animateTo(if (dockHidden) dockHeightPx else 0f, tween(220, easing = FastOutSlowInEasing))
+    }
 
     Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             WebViewHost(pool = pool, tabId = tabId, modifier = Modifier.fillMaxSize())
-            if (snapshot.loading) {
-                LinearProgressIndicator(
-                    progress = { snapshot.progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp),
-                    color = Color(0xFF5988FC),
-                    trackColor = Color.Transparent
-                )
-            }
             if (findVisible) {
                 Row(
                     modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
@@ -130,14 +144,17 @@ fun BrowserScreen(
                 }
             }
         }
-        CoreBottomDock(
-            s = s,
-            browserMode = true,
-            onOpenTabs = onOpenTabs,
-            onNewSearch = onNewSearch,
-            onRightAction = { actionsVisible = true },
-            onSwipeTab = onSwipeTab
-        )
+        Box(Modifier.fillMaxWidth().graphicsLayer { translationY = dockOffset.value }) {
+            CoreBottomDock(
+                s = s, browserMode = true, onOpenTabs = onOpenTabs, onNewSearch = onNewSearch,
+                onRightAction = { actionsVisible = true }, onSwipeTab = onSwipeTab
+            )
+            if (snapshot.loading) LinearProgressIndicator(
+                progress = { snapshot.progress.coerceIn(0f, 1f) },
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp),
+                color = Color(0xFF1CC9F6), trackColor = Color.Transparent
+            )
+        }
     }
 
     if (actionsVisible) {
