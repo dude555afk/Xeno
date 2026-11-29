@@ -28,8 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,7 +73,6 @@ fun TabSwitcherScreen(
         initialPage = activeIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)),
         pageCount = { tabs.size.coerceAtLeast(1) }
     )
-    val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val headerTab = tabs.getOrNull(pagerState.currentPage)
     var visible by remember { mutableStateOf(false) }
@@ -96,14 +93,6 @@ fun TabSwitcherScreen(
 
     fun closeWithUndo(tab: CoreTab) {
         onClose(tab)
-        scope.launch {
-            val result = snackbar.showSnackbar(
-                message = "Tab closed",
-                actionLabel = "Undo",
-                withDismissAction = true
-            )
-            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) onUndoClose()
-        }
     }
 
     AnimatedVisibility(
@@ -178,10 +167,6 @@ fun TabSwitcherScreen(
                 onRightAction = { exitThen(onDismiss) }
             )
         }
-        SnackbarHost(
-            hostState = snackbar,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = (92f * s).dp)
-        )
     }
     }
 }
