@@ -17,6 +17,8 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -97,6 +99,18 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         }
     }
 
+    fun undoClose() {
+        val closed = lastClosed ?: return
+        if (tabs.none { it.id == closed.tab.id }) {
+            tabs.add(closed.index.coerceIn(0, tabs.size), closed.tab)
+            if (closed.tab.url.isNotBlank()) pool.navigate(closed.tab.id, closed.tab.url)
+            activeTabId = closed.tab.id
+            screen = CoreScreen.TABS
+        }
+        lastClosed = null
+    }
+
+
     fun closeTab(tab: CoreTab) {
         val index = tabs.indexOfFirst { it.id == tab.id }
         if (index < 0) return
@@ -121,17 +135,6 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             )
             if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) undoClose()
         }
-    }
-
-    fun undoClose() {
-        val closed = lastClosed ?: return
-        if (tabs.none { it.id == closed.tab.id }) {
-            tabs.add(closed.index.coerceIn(0, tabs.size), closed.tab)
-            if (closed.tab.url.isNotBlank()) pool.navigate(closed.tab.id, closed.tab.url)
-            activeTabId = closed.tab.id
-            screen = CoreScreen.TABS
-        }
-        lastClosed = null
     }
 
     fun submitSearch(target: String) {
