@@ -194,22 +194,20 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
     ) {
         val sx = size.width / 183f
         val sy = size.height / 151f
-        val points = listOf(
-            Offset(91f, 2f), Offset(111f, 48f), Offset(179f, 31f),
-            Offset(132f, 78f), Offset(158f, 145f), Offset(91f, 112f),
-            Offset(25f, 148f), Offset(50f, 82f), Offset(4f, 34f), Offset(73f, 49f)
-        )
         val path = Path().apply {
-            val first = points.first()
-            val last = points.last()
-            moveTo((last.x + first.x) * 0.5f * sx, (last.y + first.y) * 0.5f * sy)
-            for (i in points.indices) {
-                val a = points[i]
-                val b = points[(i + 1) % points.size]
-                val midX = (a.x + b.x) * 0.5f * sx
-                val midY = (a.y + b.y) * 0.5f * sy
-                quadraticTo(a.x * sx, a.y * sy, midX, midY)
-            }
+            moveTo(91f * sx, 3f * sy)
+            cubicTo(99f * sx, 3f * sy, 104f * sx, 12f * sy, 109f * sx, 24f * sy)
+            cubicTo(121f * sx, 52f * sy, 136f * sx, 88f * sy, 153f * sx, 119f * sy)
+            cubicTo(160f * sx, 132f * sy, 169f * sx, 143f * sy, 177f * sx, 147f * sy)
+            cubicTo(181f * sx, 150f * sy, 178f * sx, 152f * sy, 171f * sx, 151f * sy)
+            cubicTo(151f * sx, 149f * sy, 135f * sx, 139f * sy, 121f * sx, 125f * sy)
+            cubicTo(110f * sx, 114f * sy, 101f * sx, 108f * sy, 91f * sx, 108f * sy)
+            cubicTo(81f * sx, 108f * sy, 72f * sx, 114f * sy, 61f * sx, 125f * sy)
+            cubicTo(47f * sx, 139f * sy, 31f * sx, 149f * sy, 11f * sx, 151f * sy)
+            cubicTo(4f * sx, 152f * sy, 1f * sx, 150f * sy, 5f * sx, 147f * sy)
+            cubicTo(13f * sx, 143f * sy, 22f * sx, 132f * sy, 29f * sx, 119f * sy)
+            cubicTo(46f * sx, 88f * sy, 61f * sx, 52f * sy, 73f * sx, 24f * sy)
+            cubicTo(78f * sx, 12f * sy, 83f * sx, 3f * sy, 91f * sx, 3f * sy)
             close()
         }
         val gradient = Brush.verticalGradient(
