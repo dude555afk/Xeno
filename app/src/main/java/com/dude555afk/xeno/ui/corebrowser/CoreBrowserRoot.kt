@@ -12,6 +12,14 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import android.widget.Toast
@@ -28,6 +36,8 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     val configuration = LocalConfiguration.current
     val s = configuration.screenWidthDp / 462f
     val pool = remember { WebViewPool(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     SideEffect { pool.updateActivityContext(context) }
     val tabs = remember {
         mutableStateListOf(CoreTab(id = 1L))
@@ -40,7 +50,9 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     var lastClosed by remember { mutableStateOf<ClosedTab?>(null) }
     val snapshots by pool.snapshots.collectAsState()
     val tabSnapshots by pool.tabSnapshots.collectAsState()
-    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+    val activeTab = tabs.firstOrNull { it.id == activeTabId }
+        ?: tabs.firstOrNull()
+        ?: CoreTab(id = activeTabId)
     val snapshot = snapshots[activeTabId] ?: PageSnapshot(
         url = activeTab.url,
         title = activeTab.title
@@ -92,10 +104,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         pool.destroy(tab.id)
         if (tabs.size == 1) {
             tabs.clear()
-            val replacement = CoreTab(id = nextId++)
-            tabs.add(replacement)
-            activeTabId = replacement.id
-            screen = CoreScreen.TABS
+            screen = CoreScreen.HOME
         } else {
             tabs.removeAt(index)
             if (activeTabId == tab.id) {
@@ -103,6 +112,14 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                 activeTabId = replacement.id
             }
             screen = CoreScreen.TABS
+        }
+        scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = "Tab closed",
+                actionLabel = "Undo",
+                withDismissAction = true
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) undoClose()
         }
     }
 
@@ -146,6 +163,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         }
     }
 
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     when (screen) {
         CoreScreen.HOME -> HomeScreen(
             s = s,
@@ -220,5 +238,20 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                 screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
             }
         )
+    }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+            .padding(bottom = (92f * s).dp)
+    ) { data ->
+        Snackbar(
+            snackbarData = data,
+            containerColor = Color(0xFF2D2E32),
+            contentColor = Color.White,
+            actionColor = Color(0xFF5988FC),
+            dismissActionContentColor = Color.White,
+            shape = RoundedCornerShape((16f * s).dp)
+        )
+    }
     }
 }
