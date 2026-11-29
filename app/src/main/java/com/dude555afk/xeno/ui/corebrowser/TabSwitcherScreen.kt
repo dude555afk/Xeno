@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
@@ -116,77 +118,97 @@ fun TabSwitcherScreen(
         )
     ) {
     Box(Modifier.fillMaxSize()) {
-        AmbientMeshBackdrop()
-        Column(
+        // Layer 1: full-screen ambient backdrop.
+        AmbientMeshBackdrop(Modifier.fillMaxSize())
+
+        // Layer 2: give the expanding card the full viewport so its vertical
+        // scale is not clipped by the header or dock layout bounds.
+        HorizontalPager(
+            state = pagerState,
+            key = { page -> tabs.getOrNull(page)?.id ?: page },
             modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(Modifier.height((145f * s).dp))
-            if (headerTab != null) {
-                val header = runCatching { android.net.Uri.parse(headerTab.url).host }
-                    .getOrNull()?.removePrefix("www.")?.takeIf { it.isNotBlank() } ?: "New tab"
-                androidx.compose.foundation.layout.Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.graphicsLayer { alpha = 1f - expandProgress }
-                ) {
-                    Icon(
-                        Icons.Rounded.Language,
-                        contentDescription = null,
-                        tint = TabHeaderTint,
-                        modifier = Modifier.width((24f * s).dp).height((24f * s).dp)
-                    )
-                    Text(
-                        header,
-                        color = TabHeaderTint,
-                        fontSize = (17f * s).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = (9f * s).dp)
-                    )
-                }
+            pageSize = PageSize.Fixed((294f * s).dp),
+            pageSpacing = (20f * s).dp,
+            contentPadding = PaddingValues(horizontal = (84f * s).dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) { page ->
+            val tab = tabs.getOrNull(page)
+            if (tab != null) {
+                TabPreviewCard(
+                    tab = tab,
+                    s = s,
+                    snapshot = snapshots[tab.id.toString()],
+                    onSelect = { exitThen { onSelect(tab) } },
+                    onClose = { hasClosedTab = true; closeWithUndo(tab) },
+                    onExpandProgress = { expandProgress = it }
+                )
             }
-            Spacer(Modifier.height((28f * s).dp))
-            HorizontalPager(
-                state = pagerState,
-                key = { page -> tabs.getOrNull(page)?.id ?: page },
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                pageSize = PageSize.Fixed((294f * s).dp),
-                pageSpacing = (20f * s).dp,
-                contentPadding = PaddingValues(horizontal = (84f * s).dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) { page ->
-                val tab = tabs.getOrNull(page)
-                if (tab != null) {
-                    TabPreviewCard(
-                        tab = tab,
-                        s = s,
-                        snapshot = snapshots[tab.id.toString()],
-                        onSelect = { exitThen { onSelect(tab) } },
-                        onClose = { hasClosedTab = true; closeWithUndo(tab) },
-                        onExpandProgress = { expandProgress = it }
-                    )
-                }
-            }
-            androidx.compose.animation.AnimatedVisibility(visible = hasClosedTab, enter = fadeIn(), exit = fadeOut()) {
-                TextButton(onClick = { exitThen(onClearAllTabs) }, modifier = Modifier.height((48f * s).dp).graphicsLayer { alpha = 1f - expandProgress }) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = Color.White)
-                    Text("Clear All Tabs", color = Color.White, fontSize = (15f * s).sp, modifier = Modifier.padding(start = (8f * s).dp))
-                }
-            }
-            CoreBottomDock(
-                s = s,
-                browserMode = false,
-                onOpenTabs = { exitThen(onDismiss) },
-                onNewSearch = { exitThen(onNewSearch) },
-                onRightAction = { exitThen(onDismiss) },
-                modifier = Modifier.graphicsLayer { alpha = 1f - expandProgress }
-            )
         }
+
+        // Layer 3: controls stay above the pager and fade as a card opens.
+        if (headerTab != null) {
+            val header = runCatching { android.net.Uri.parse(headerTab.url).host }
+                .getOrNull()?.removePrefix("www.")?.takeIf { it.isNotBlank() } ?: "New tab"
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = (128f * s).dp)
+                    .graphicsLayer { alpha = 1f - expandProgress }
+            ) {
+                Icon(
+                    Icons.Rounded.Language,
+                    contentDescription = null,
+                    tint = TabHeaderTint,
+                    modifier = Modifier.width((24f * s).dp).height((24f * s).dp)
+                )
+                Text(
+                    header,
+                    color = TabHeaderTint,
+                    fontSize = (17f * s).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = (9f * s).dp)
+                )
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = hasClosedTab,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = (105f * s).dp)
+        ) {
+            TextButton(
+                onClick = { exitThen(onClearAllTabs) },
+                modifier = Modifier.height((48f * s).dp)
+                    .graphicsLayer { alpha = 1f - expandProgress }
+            ) {
+                Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = Color.White)
+                Text(
+                    "Clear All Tabs",
+                    color = Color.White,
+                    fontSize = (15f * s).sp,
+                    modifier = Modifier.padding(start = (8f * s).dp)
+                )
+            }
+        }
+
+        CoreBottomDock(
+            s = s,
+            browserMode = false,
+            onOpenTabs = { exitThen(onDismiss) },
+            onNewSearch = { exitThen(onNewSearch) },
+            onRightAction = { exitThen(onDismiss) },
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .graphicsLayer { alpha = 1f - expandProgress }
+        )
     }
     }
-}
 
 @Composable
 private fun TabPreviewCard(

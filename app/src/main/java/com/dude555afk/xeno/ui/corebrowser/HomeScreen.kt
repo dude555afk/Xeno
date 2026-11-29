@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -28,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -40,6 +38,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -51,6 +51,7 @@ import com.dude555afk.xeno.R
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.runtime.withFrameNanos
 import kotlin.math.PI
 import kotlin.math.abs
@@ -121,89 +122,122 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
         contentScale = ContentScale.Fit,
         modifier = modifier.size((183f * s).dp, (151f * s).dp)
             .pointerInput(Unit) {
-                val tracker = VelocityTracker()
-                var startAngle = 0f
-                var startTouchAngle = 0f
-                var lastTouchAngle = 0f
-                var accumulatedDragRadians = 0f
-                var tx = 0f
-                var ty = 0f
-                detectDragGestures(
-                    onDragStart = { point ->
-                        spinJob?.cancel()
-                        spinJob = null
-                        tracker.resetTracking()
-                        tracker.addPosition(android.os.SystemClock.uptimeMillis(), point)
-                        startAngle = rotation.value
-                        tx = point.x - size.width * 0.5f
-                        ty = point.y - size.height * 0.53f
-                        startTouchAngle = atan2(ty, tx)
-                        lastTouchAngle = startTouchAngle
-                        accumulatedDragRadians = 0f
-                    },
-                    onDrag = { change, dragAmount ->
-                        tracker.addPosition(change.uptimeMillis, change.position)
-                        scope.launch { offsetX.snapTo(offsetX.value + dragAmount.x) }
-                        scope.launch { offsetY.snapTo(offsetY.value + dragAmount.y) }
-                        tx = change.position.x - size.width * 0.5f
-                        ty = change.position.y - size.height * 0.53f
-                        val touchAngle = atan2(ty, tx)
-                        var deltaRadians = touchAngle - lastTouchAngle
-                        if (deltaRadians > PI) deltaRadians -= 2f * PI.toFloat()
-                        if (deltaRadians < -PI) deltaRadians += 2f * PI.toFloat()
-                        accumulatedDragRadians += deltaRadians
-                        lastTouchAngle = touchAngle
-                        val delta = accumulatedDragRadians * (180f / PI.toFloat())
-                        scope.launch { rotation.snapTo(startAngle + delta) }
-                        change.consume()
-                    },
-                    onDragEnd = {
-                        scope.launch {
-                            launch { offsetX.animateTo(0f, spring(stiffness = 260f, dampingRatio = 0.68f)) }
-                            launch { offsetY.animateTo(0f, spring(stiffness = 260f, dampingRatio = 0.68f)) }
-                        }
-                        val velocity = tracker.calculateVelocity()
-                        val omega0Deg = (((tx * velocity.y) - (ty * velocity.x)) /
-                            maxOf(1f, tx * tx + ty * ty)) * (180f / PI.toFloat())
-                        spinJob = scope.launch {
-                            val spinStart = rotation.value
-                            var elapsedSec = 0f
-                            var lastFrame = 0L
-                            var lastBoundary = floor(spinStart / 45f).toInt()
-                            while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
-                                val frame = withFrameNanos { it }
-                                if (lastFrame != 0L) elapsedSec += (frame - lastFrame) / 1_000_000_000f
-                                lastFrame = frame
-                                val angle = spinStart + (omega0Deg / 1.15f) *
-                                    (1f - exp(-1.15f * elapsedSec))
-                                rotation.snapTo(angle)
-                                val boundary = floor(angle / 45f).toInt()
-                                val step = if (boundary >= lastBoundary) 1 else -1
-                                while (lastBoundary != boundary) {
-                                    lastBoundary += step
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                val touchSlop = viewConfiguration.touchSlop
+                val pointerWidth = size.width.toFloat()
+                val pointerHeight = size.height.toFloat()
+                coroutineScope {
+                    var activeSpinJob: Job? = null
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val tracker = VelocityTracker()
+                        var dragging = false
+                        var completed = false
+                        var lastPosition = down.position
+                        var startAngle = rotation.value
+                        var lastTouchAngle = 0f
+                        var accumulatedDragRadians = 0f
+                        var tx = 0f
+                        var ty = 0f
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val current = change.position
+
+                            if (!dragging &&
+                                (current - down.position).getDistance() > touchSlop
+                            ) {
+                                dragging = true
+                                activeSpinJob?.cancel()
+                                activeSpinJob = null
+                                tracker.resetTracking()
+                                tracker.addPosition(down.uptimeMillis, down.position)
+                                startAngle = rotation.value
+                                val downX = down.position.x - pointerWidth * 0.5f
+                                val downY = down.position.y - pointerHeight * 0.53f
+                                lastTouchAngle = atan2(downY, downX)
                             }
-                            rotation.animateTo(
-                                (rotation.value / 360f).roundToInt() * 360f,
-                                animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
-                            )
+
+                            if (dragging) {
+                                val dragDelta = current - lastPosition
+                                offsetX.snapTo(offsetX.value + dragDelta.x)
+                                offsetY.snapTo(offsetY.value + dragDelta.y)
+                                tracker.addPosition(change.uptimeMillis, current)
+
+                                tx = current.x - pointerWidth * 0.5f
+                                ty = current.y - pointerHeight * 0.53f
+                                val touchAngle = atan2(ty, tx)
+                                var deltaRadians = touchAngle - lastTouchAngle
+                                if (deltaRadians > PI) deltaRadians -= 2f * PI.toFloat()
+                                if (deltaRadians < -PI) deltaRadians += 2f * PI.toFloat()
+                                accumulatedDragRadians += deltaRadians
+                                lastTouchAngle = touchAngle
+                                val deltaDegrees = accumulatedDragRadians * (180f / PI.toFloat())
+                                rotation.snapTo(startAngle + deltaDegrees)
+                                change.consume()
+                            }
+
+                            lastPosition = current
+                            if (!change.pressed) {
+                                completed = true
+                                break
+                            }
                         }
-                    },
-                    onDragCancel = {
-                        scope.launch {
-                            launch { offsetX.animateTo(0f, spring(stiffness = 260f, dampingRatio = 0.68f)) }
-                            launch { offsetY.animateTo(0f, spring(stiffness = 260f, dampingRatio = 0.68f)) }
-                        }
-                        spinJob?.cancel()
-                        spinJob = scope.launch {
-                            rotation.animateTo(
-                                (rotation.value / 360f).roundToInt() * 360f,
-                                animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
-                            )
+
+                        if (dragging) {
+                            val omega0Deg = if (completed) {
+                                val velocity = tracker.calculateVelocity()
+                                (((tx * velocity.y) - (ty * velocity.x)) /
+                                    maxOf(1f, tx * tx + ty * ty)) * (180f / PI.toFloat())
+                            } else {
+                                0f
+                            }
+                            activeSpinJob = launch {
+                                coroutineScope {
+                                    launch {
+                                        offsetX.animateTo(
+                                            0f,
+                                            spring(stiffness = 260f, dampingRatio = 0.68f)
+                                        )
+                                    }
+                                    launch {
+                                        offsetY.animateTo(
+                                            0f,
+                                            spring(stiffness = 260f, dampingRatio = 0.68f)
+                                        )
+                                    }
+                                }
+
+                                val spinStart = rotation.value
+                                var elapsedSec = 0f
+                                var lastFrame = 0L
+                                var lastBoundary = floor(spinStart / 45f).toInt()
+                                while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
+                                    val frame = withFrameNanos { it }
+                                    if (lastFrame != 0L) {
+                                        elapsedSec += (frame - lastFrame) / 1_000_000_000f
+                                    }
+                                    lastFrame = frame
+                                    val angle = spinStart + (omega0Deg / 1.15f) *
+                                        (1f - exp(-1.15f * elapsedSec))
+                                    rotation.snapTo(angle)
+                                    val boundary = floor(angle / 45f).toInt()
+                                    val step = if (boundary >= lastBoundary) 1 else -1
+                                    while (lastBoundary != boundary) {
+                                        lastBoundary += step
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+
+                                // Always finish upright, including low-velocity drags.
+                                rotation.animateTo(
+                                    (rotation.value / 360f).roundToInt() * 360f,
+                                    animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
+                                )
+                            }
                         }
                     }
-                )
+                }
             }
             .graphicsLayer {
                 translationX = offsetX.value
