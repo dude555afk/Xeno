@@ -1,6 +1,7 @@
 package com.dude555afk.xeno.ui.corebrowser
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -36,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,9 +44,10 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.dude555afk.xeno.R
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -110,8 +111,11 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     var spinJob by remember { mutableStateOf<Job?>(null) }
-    Canvas(
-        modifier.size((183f * s).dp, (151f * s).dp)
+    Image(
+        painter = painterResource(id = R.drawable.arc_search_logo),
+        contentDescription = "Arc Search logo",
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size((183f * s).dp, (151f * s).dp)
             .pointerInput(Unit) {
                 val tracker = VelocityTracker()
                 var startAngle = 0f
@@ -191,44 +195,7 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                 rotationZ = rotation.value
                 transformOrigin = TransformOrigin(0.5f, 0.53f)
             }
-    ) {
-        val sx = size.width / 183f
-        val sy = size.height / 151f
-        val path = Path().apply {
-            moveTo(91f * sx, 3f * sy)
-            cubicTo(99f * sx, 3f * sy, 104f * sx, 12f * sy, 109f * sx, 24f * sy)
-            cubicTo(121f * sx, 52f * sy, 136f * sx, 88f * sy, 153f * sx, 119f * sy)
-            cubicTo(160f * sx, 132f * sy, 169f * sx, 143f * sy, 177f * sx, 147f * sy)
-            cubicTo(181f * sx, 150f * sy, 178f * sx, 152f * sy, 171f * sx, 151f * sy)
-            cubicTo(151f * sx, 149f * sy, 135f * sx, 139f * sy, 121f * sx, 125f * sy)
-            cubicTo(110f * sx, 114f * sy, 101f * sx, 108f * sy, 91f * sx, 108f * sy)
-            cubicTo(81f * sx, 108f * sy, 72f * sx, 114f * sy, 61f * sx, 125f * sy)
-            cubicTo(47f * sx, 139f * sy, 31f * sx, 149f * sy, 11f * sx, 151f * sy)
-            cubicTo(4f * sx, 152f * sy, 1f * sx, 150f * sy, 5f * sx, 147f * sy)
-            cubicTo(13f * sx, 143f * sy, 22f * sx, 132f * sy, 29f * sx, 119f * sy)
-            cubicTo(46f * sx, 88f * sy, 61f * sx, 52f * sy, 73f * sx, 24f * sy)
-            cubicTo(78f * sx, 12f * sy, 83f * sx, 3f * sy, 91f * sx, 3f * sy)
-            close()
-        }
-        val gradient = Brush.verticalGradient(
-            colors = listOf(Color(0xFFF3ABD9), Color(0xFFF5BBC9), Color(0xFFF8D4B2)),
-            startY = 0f,
-            endY = size.height
-        )
-        drawPath(path, gradient)
-        drawPath(
-            path,
-            Color.White,
-            style = Stroke(width = 7f * s * (size.width / (183f * s)), cap = StrokeCap.Round)
-        )
-        val triangle = Path().apply {
-            moveTo(91f * sx, 57f * sy)
-            lineTo(111f * sx, 91f * sy)
-            lineTo(71f * sx, 91f * sy)
-            close()
-        }
-        drawPath(triangle, Color.White)
-    }
+    )
 }
 
 @Composable
