@@ -135,6 +135,8 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
 
                     fun finishDrag(omega0Deg: Float) {
                         spinJob = gestureScope.launch {
+                            rotation.snapTo(dragRotation)
+                            isDragging = false
                             coroutineScope {
                                 launch {
                                     offsetX.snapTo(dragTranslationX)
@@ -150,36 +152,34 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                                         spring(stiffness = 260f, dampingRatio = 0.68f)
                                     )
                                 }
-                                launch { rotation.snapTo(dragRotation) }
-                            }
-                            isDragging = false
 
-                            val spinStart = rotation.value
-                            var elapsedSec = 0f
-                            var lastFrame = 0L
-                            var lastBoundary = floor(spinStart / 45f).toInt()
-                            while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
-                                val frame = withFrameNanos { it }
-                                if (lastFrame != 0L) {
-                                    elapsedSec += (frame - lastFrame) / 1_000_000_000f
+                                val spinStart = rotation.value
+                                var elapsedSec = 0f
+                                var lastFrame = 0L
+                                var lastBoundary = floor(spinStart / 45f).toInt()
+                                while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
+                                    val frame = withFrameNanos { it }
+                                    if (lastFrame != 0L) {
+                                        elapsedSec += (frame - lastFrame) / 1_000_000_000f
+                                    }
+                                    lastFrame = frame
+                                    val angle = spinStart + (omega0Deg / 1.15f) *
+                                        (1f - exp(-1.15f * elapsedSec))
+                                    rotation.snapTo(angle)
+                                    val boundary = floor(angle / 45f).toInt()
+                                    val step = if (boundary >= lastBoundary) 1 else -1
+                                    while (lastBoundary != boundary) {
+                                        lastBoundary += step
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
                                 }
-                                lastFrame = frame
-                                val angle = spinStart + (omega0Deg / 1.15f) *
-                                    (1f - exp(-1.15f * elapsedSec))
-                                rotation.snapTo(angle)
-                                val boundary = floor(angle / 45f).toInt()
-                                val step = if (boundary >= lastBoundary) 1 else -1
-                                while (lastBoundary != boundary) {
-                                    lastBoundary += step
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
 
-                            // Always finish upright, even when the release speed is below threshold.
-                            rotation.animateTo(
-                                (rotation.value / 360f).roundToInt() * 360f,
-                                animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
-                            )
+                                // Always finish upright, even when the release speed is below threshold.
+                                rotation.animateTo(
+                                    (rotation.value / 360f).roundToInt() * 360f,
+                                    animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
+                                )
+                            }
                         }
                     }
 
@@ -226,9 +226,9 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                 }
             }
             .graphicsLayer {
-                translationX = offsetX.value
-                translationY = offsetY.value
-                rotationZ = rotation.value
+                translationX = if (isDragging) dragTranslationX else offsetX.value
+                translationY = if (isDragging) dragTranslationY else offsetY.value
+                rotationZ = if (isDragging) dragRotation else rotation.value
                 transformOrigin = TransformOrigin(0.5f, 0.53f)
             }
     )
