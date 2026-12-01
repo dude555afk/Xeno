@@ -22,7 +22,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.AlignmentLine
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,11 +48,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +89,6 @@ fun VoiceSearchOverlay(
     onSubmit: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
     val haptics = LocalHapticFeedback.current
     val currentOnDismiss = rememberUpdatedState(onDismiss)
     val currentOnSubmit = rememberUpdatedState(onSubmit)
@@ -196,7 +194,7 @@ fun VoiceSearchOverlay(
                     partialText = value
                     transcription = value
                     val wordCount = value.split(Regex("\\s+")).size
-                    if (wordCount > lastWordCount) {
+                    repeat((wordCount - lastWordCount).coerceAtLeast(0).coerceAtMost(5)) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                     lastWordCount = maxOf(lastWordCount, wordCount)
@@ -285,7 +283,7 @@ fun VoiceSearchOverlay(
                     Brush.linearGradient(
                         colors = listOf(Color(0x8C161326), Color(0x99352025)),
                         start = Offset.Zero,
-                        end = Offset(with(LocalContext.current.resources.displayMetrics) { widthPixels.toFloat() }, 0f)
+                        end = Offset(size.width, 0f)
                     )
                 )
                 .clickable(onClick = ::dismissAndCancel)
