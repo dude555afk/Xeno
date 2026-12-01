@@ -327,16 +327,14 @@ fun CoreBottomDock(
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
                         val outcome = withTimeoutOrNull(180L) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val change = awaitPointerEvent().changes.first()
-                                    if (!change.pressed) return@awaitPointerEventScope true
-                                    if (change.position != change.previousPosition) {
-                                        return@awaitPointerEventScope false
-                                    }
+                            while (true) {
+                                val change = awaitPointerEvent().changes.first()
+                                if (!change.pressed) return@withTimeoutOrNull true
+                                if (change.position != change.previousPosition) {
+                                    return@withTimeoutOrNull false
                                 }
-                                false
                             }
+                            false
                         }
                         when (outcome) {
                             true -> onNewSearch()
