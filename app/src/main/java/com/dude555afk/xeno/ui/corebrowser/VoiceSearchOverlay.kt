@@ -265,7 +265,8 @@ fun VoiceSearchOverlay(
             keyframes {
                 durationMillis = 3200
                 1f at 0
-                0.08f at 1520
+                1f at 1520
+                0.08f at 1600
                 1f at 1680
                 1f at 3200
             }
