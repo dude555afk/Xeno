@@ -103,16 +103,16 @@ fun VoiceSearchOverlay(
     var lastWordCount by remember { mutableIntStateOf(0) }
 
     fun startListening() {
+        transcription = InitialVoicePrompt
+        partialText = ""
+        lastWordCount = 0
+        rms = 0f
         val activeRecognizer = recognizer
         if (activeRecognizer == null) {
             transcription = VoiceNoMatch
             listening = false
             return
         }
-        partialText = ""
-        lastWordCount = 0
-        transcription = InitialVoicePrompt
-        rms = 0f
         listening = true
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -396,6 +396,7 @@ fun VoiceSearchOverlay(
                 .clip(RoundedCornerShape((27f * s).dp))
                 .background(Color.White.copy(alpha = 0.18f))
                 .clickable {
+                    if (closing) return@clickable
                     if (partialText.isNotBlank()) {
                         closing = true
                         currentOnSubmit.value.invoke(resolveSearchTarget(partialText))
@@ -403,9 +404,6 @@ fun VoiceSearchOverlay(
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                             PackageManager.PERMISSION_GRANTED
                         ) startListening() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    } else {
-                        recognizer?.cancel()
-                        startListening()
                     }
                 },
             contentAlignment = Alignment.Center
@@ -436,8 +434,8 @@ fun VoiceSearchOverlay(
                 )
                 drawLine(
                     Color.White,
-                    Offset(size.width * 0.27f, size.height),
-                    Offset(size.width * 0.73f, size.height),
+                    Offset(size.width * 0.27f, size.height - stroke / 2f),
+                    Offset(size.width * 0.73f, size.height - stroke / 2f),
                     strokeWidth = stroke
                 )
             }
