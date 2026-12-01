@@ -13,7 +13,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -50,9 +49,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,6 +91,7 @@ fun VoiceSearchOverlay(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val currentOnDismiss = rememberUpdatedState(onDismiss)
     val currentOnSubmit = rememberUpdatedState(onSubmit)
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
@@ -227,11 +229,8 @@ fun VoiceSearchOverlay(
     LaunchedEffect(Unit) {
         entryScale.animateTo(1f, spring(stiffness = 320f, dampingRatio = 0.67f))
     }
-    val scrimAlpha by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = tween(220),
-        label = "voice-scrim-fade"
-    )
+    val scrimAlpha = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { scrimAlpha.animateTo(1f, tween(220)) }
     val motion = rememberInfiniteTransition(label = "voice-dome-motion")
     val huePosition by motion.animateFloat(
         initialValue = 0f,
@@ -278,12 +277,12 @@ fun VoiceSearchOverlay(
 
         Box(
             Modifier.fillMaxSize()
-                .alpha(scrimAlpha)
+                .alpha(scrimAlpha.value)
                 .background(
                     Brush.linearGradient(
                         colors = listOf(Color(0x8C161326), Color(0x99352025)),
                         start = Offset.Zero,
-                        end = Offset(size.width, 0f)
+                        end = Offset(with(density) { maxWidth.toPx() }, 0f)
                     )
                 )
                 .clickable(onClick = ::dismissAndCancel)
@@ -330,23 +329,34 @@ fun VoiceSearchOverlay(
                 x = (maxWidth - faceWidth) / 2f,
                 y = screenHeight * 0.726f - faceHeight / 2f
             ).size(faceWidth, faceHeight)
-                .graphicsLayerCompat(faceTilt, blinkScale)
+                .graphicsLayerCompat(faceTilt)
         ) {
             val white = Color.White.copy(alpha = 0.68f)
-            val eyeWidth = 14f * s
-            val eyeHeight = 38f * s
-            drawRoundRect(
-                white,
-                topLeft = Offset(size.width * 0.18f, size.height * 0.12f),
-                size = androidx.compose.ui.geometry.Size(eyeWidth.dp.toPx(), eyeHeight.dp.toPx()),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(eyeWidth.dp.toPx() / 2f)
-            )
-            drawRoundRect(
-                white,
-                topLeft = Offset(size.width * 0.82f - eyeWidth.dp.toPx(), size.height * 0.12f),
-                size = androidx.compose.ui.geometry.Size(eyeWidth.dp.toPx(), eyeHeight.dp.toPx()),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(eyeWidth.dp.toPx() / 2f)
-            )
+            val eyeWidth = (14f * s).dp.toPx()
+            val eyeHeight = (38f * s).dp.toPx()
+            val eyeTop = size.height * 0.12f
+            val leftEye = Offset(size.width * 0.18f, eyeTop)
+            val rightEye = Offset(size.width * 0.82f - eyeWidth, eyeTop)
+            withTransform({
+                scale(1f, blinkScale, Offset(leftEye.x + eyeWidth / 2f, eyeTop + eyeHeight / 2f))
+            }) {
+                drawRoundRect(
+                    white,
+                    topLeft = leftEye,
+                    size = androidx.compose.ui.geometry.Size(eyeWidth, eyeHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(eyeWidth / 2f)
+                )
+            }
+            withTransform({
+                scale(1f, blinkScale, Offset(rightEye.x + eyeWidth / 2f, eyeTop + eyeHeight / 2f))
+            }) {
+                drawRoundRect(
+                    white,
+                    topLeft = rightEye,
+                    size = androidx.compose.ui.geometry.Size(eyeWidth, eyeHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(eyeWidth / 2f)
+                )
+            }
             val smile = Path().apply {
                 moveTo(size.width * 0.26f, size.height * 0.70f)
                 quadraticTo(size.width * 0.50f, size.height * 1.02f, size.width * 0.74f, size.height * 0.70f)
@@ -422,10 +432,5 @@ fun VoiceSearchOverlay(
     }
 }
 
-private fun Modifier.graphicsLayerCompat(rotation: Float, scaleY: Float): Modifier =
-    this.then(
-        Modifier.graphicsLayer {
-            rotationZ = rotation
-            this.scaleY = scaleY
-        }
-    )
+private fun Modifier.graphicsLayerCompat(rotation: Float): Modifier =
+    this.then(Modifier.graphicsLayer { rotationZ = rotation })
