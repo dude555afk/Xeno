@@ -256,7 +256,7 @@ fun VoiceSearchOverlay(
     val faceTilt by motion.animateFloat(
         initialValue = -4.5f,
         targetValue = 4.5f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Reverse)
+        animationSpec = infiniteRepeatable(tween(1000, easing = LinearEasing), RepeatMode.Reverse)
     )
     val blinkScale by motion.animateFloat(
         initialValue = 1f,
@@ -293,7 +293,7 @@ fun VoiceSearchOverlay(
                     Brush.linearGradient(
                         colors = listOf(Color(0x8C161326), Color(0x99352025)),
                         start = Offset.Zero,
-                        end = Offset(with(density) { maxWidth.toPx() }, 0f)
+                        end = Offset(with(density) { maxWidth.toPx() }, with(density) { maxHeight.toPx() })
                     )
                 )
                 .clickable(onClick = ::dismissAndCancel)
@@ -377,7 +377,7 @@ fun VoiceSearchOverlay(
 
         Text(
             text = transcription,
-            modifier = Modifier.offset(y = screenHeight * 0.857f)
+            modifier = Modifier.offset(y = screenHeight * 0.857f - (26f * s).dp)
                 .size(width = (390f * s).dp, height = (52f * s).dp)
                 .align(Alignment.TopCenter),
             color = Color.White.copy(alpha = 0.90f),
