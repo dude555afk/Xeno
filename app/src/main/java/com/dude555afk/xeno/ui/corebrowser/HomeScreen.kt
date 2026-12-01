@@ -4,6 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
+import androidx.compose.ui.input.pointer.awaitEachGesture
+import androidx.compose.ui.input.pointer.awaitFirstDown
+import androidx.compose.ui.input.pointer.waitForUpOrCancellation
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.border
@@ -90,7 +95,8 @@ fun HomeScreen(
     hasTabs: Boolean = true,
     onOpenTabs: () -> Unit,
     onNewSearch: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    onVoiceSearch: () -> Unit = {}
 ) {
     Box(Modifier.fillMaxSize()) {
         AmbientMeshBackdrop()
@@ -102,6 +108,7 @@ fun HomeScreen(
             onOpenTabs = onOpenTabs,
             onNewSearch = onNewSearch,
             onRightAction = onSettings,
+            onVoiceSearch = onVoiceSearch,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
@@ -243,10 +250,12 @@ fun CoreBottomDock(
     onNewSearch: () -> Unit,
     onRightAction: () -> Unit,
     onSwipeTab: (Int) -> Unit = {},
+    onVoiceSearch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { (72f * s).dp.toPx() }
+    val haptics = LocalHapticFeedback.current
     var dragDistance by remember { mutableFloatStateOf(0f) }
     val dockTilt by animateFloatAsState(
         targetValue = if (browserMode) (-dragDistance / swipeThresholdPx * 15f).coerceIn(-15f, 12f) else 0f,
@@ -315,7 +324,24 @@ fun CoreBottomDock(
                     if (browserMode) Color(0xFF4A4E59) else DockPlus,
                     RoundedCornerShape((27.5f * s).dp)
                 )
-                .clickable(onClick = onNewSearch),
+                .pointerInput(onNewSearch, onVoiceSearch) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        val released = withTimeoutOrNull(180L) { waitForUpOrCancellation() }
+                        if (released != null) {
+                            onNewSearch()
+                        } else {
+                            val stillPressed = awaitPointerEventScope {
+                                currentEvent.changes.any { it.pressed }
+                            }
+                            if (stillPressed) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onVoiceSearch()
+                                waitForUpOrCancellation()
+                            }
+                        }
+                    }
+                },
             contentAlignment = Alignment.Center
         ) {
             Icon(
