@@ -82,7 +82,8 @@ fun BrowserScreen(
     onNewSearch: () -> Unit,
     onSwipeTab: (Int) -> Unit,
     isPinned: Boolean,
-    onTogglePin: (Boolean) -> Unit
+    onTogglePin: (Boolean) -> Unit,
+    onVoiceSearch: () -> Unit = {}
 ) {
     var actionsVisible by remember { mutableStateOf(false) }
     var findVisible by remember(tabId) { mutableStateOf(false) }
@@ -160,7 +161,8 @@ fun BrowserScreen(
         ) {
             CoreBottomDock(
                 s = s, browserMode = true, onOpenTabs = onOpenTabs, onNewSearch = onNewSearch,
-                onRightAction = { actionsVisible = true }, onSwipeTab = onSwipeTab
+                onRightAction = { actionsVisible = true }, onSwipeTab = onSwipeTab,
+                onVoiceSearch = onVoiceSearch
             )
             if (snapshot.loading) LinearProgressIndicator(
                 progress = { snapshot.progress.coerceIn(0f, 1f) },
