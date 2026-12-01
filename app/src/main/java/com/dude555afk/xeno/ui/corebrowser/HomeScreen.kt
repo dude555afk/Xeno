@@ -1,13 +1,11 @@
 package com.dude555afk.xeno.ui.corebrowser
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.border
@@ -240,6 +238,7 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CoreBottomDock(
     s: Float,
@@ -323,30 +322,13 @@ fun CoreBottomDock(
                     if (browserMode) Color(0xFF4A4E59) else DockPlus,
                     RoundedCornerShape((27.5f * s).dp)
                 )
-                .pointerInput(onNewSearch, onVoiceSearch) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        val outcome = withTimeoutOrNull(180L) {
-                            while (true) {
-                                val change = awaitPointerEvent().changes.first()
-                                if (!change.pressed) return@withTimeoutOrNull true
-                                if (change.position != change.previousPosition) {
-                                    return@withTimeoutOrNull false
-                                }
-                            }
-                            false
-                        }
-                        when (outcome) {
-                            true -> onNewSearch()
-                            null -> {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onVoiceSearch()
-                                waitForUpOrCancellation()
-                            }
-                            false -> Unit
-                        }
+                .combinedClickable(
+                    onClick = onNewSearch,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onVoiceSearch()
                     }
-                },
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
