@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -24,6 +26,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
@@ -57,8 +60,15 @@ fun SearchBottomSheet(
     val keyboard = LocalSoftwareKeyboardController.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    DisposableEffect(Unit) {
+        onDispose { keyboard?.hide() }
+    }
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            keyboard?.hide()
+            onDismiss()
+        },
         sheetState = sheetState,
         modifier = Modifier.imePadding(),
         containerColor = SheetColor,
@@ -71,6 +81,9 @@ fun SearchBottomSheet(
             focusRequester.requestFocus()
             keyboard?.show()
         }
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(min = (260f * s).dp)
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -89,7 +102,7 @@ fun SearchBottomSheet(
                     .focusRequester(focusRequester),
                 singleLine = true,
                 textStyle = TextStyle(color = Color.White, fontSize = (17f * s).sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF4E66F8)),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
                     imeAction = ImeAction.Search
@@ -110,7 +123,7 @@ fun SearchBottomSheet(
                                 "Search...",
                                 color = Color.White.copy(alpha = 0.62f),
                                 fontSize = (17f * s).sp,
-                                modifier = Modifier.padding(start = (4f * s).dp)
+                                modifier = Modifier.padding(start = (6f * s).dp)
                             )
                         }
                         inner()
@@ -126,6 +139,13 @@ fun SearchBottomSheet(
                     Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White.copy(alpha = 0.72f))
                 }
             }
+        }
+        Text(
+            "Search or enter URL",
+            color = Color.White.copy(alpha = 0.48f),
+            fontSize = (13f * s).sp,
+            modifier = Modifier.padding(start = (30f * s).dp, top = (2f * s).dp)
+        )
         }
     }
 }

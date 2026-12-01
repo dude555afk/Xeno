@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,7 +41,14 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,72 +80,94 @@ fun BrowserScreen(
     s: Float,
     onOpenTabs: () -> Unit,
     onNewSearch: () -> Unit,
+    onSwipeTab: (Int) -> Unit,
     isPinned: Boolean,
     onTogglePin: (Boolean) -> Unit
 ) {
     var actionsVisible by remember { mutableStateOf(false) }
-    var findVisible by remember { mutableStateOf(false) }
-    var findQuery by remember { mutableStateOf("") }
-
-    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            WebViewHost(pool = pool, tabId = tabId, modifier = Modifier.fillMaxSize())
-            if (snapshot.loading) {
-                LinearProgressIndicator(
-                    progress = { snapshot.progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp),
-                    color = Color(0xFF5988FC),
-                    trackColor = Color.Transparent
-                )
+    var findVisible by remember(tabId) { mutableStateOf(false) }
+    var findQuery by remember(tabId) { mutableStateOf("") }
+    var dockHidden by remember(tabId) { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val fullDockHidePx = with(density) { (85f * s).dp.toPx() } + WindowInsets.navigationBars.getBottom(density).toFloat()
+    val dockOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    DisposableEffect(pool, tabId) {
+        pool.onScrollDelta = { id, dy ->
+            if (id == tabId) {
+                val dyDp = with(density) { dy.toDp().value }
+                if (dyDp > 12f) dockHidden = true else if (dyDp < -8f) dockHidden = false
             }
-            if (findVisible) {
-                Row(
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .background(BrowserSheet, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BasicTextField(
-                        value = findQuery,
-                        onValueChange = {
-                            findQuery = it
-                            if (it.isNotBlank()) pool.find(tabId, it) else pool.clearFind(tabId)
-                        },
-                        modifier = Modifier.weight(1f),
-                        cursorBrush = SolidColor(Color.White),
-                        singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                        decorationBox = { inner ->
-                            Box {
-                                if (findQuery.isEmpty()) Text("Find in page", color = Color.LightGray)
-                                inner()
-                            }
+        }
+        onDispose { pool.onScrollDelta = null }
+    }
+    LaunchedEffect(dockHidden, fullDockHidePx) {
+        dockOffset.animateTo(if (dockHidden) fullDockHidePx else 0f, tween(220, easing = FastOutSlowInEasing))
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
+        WebViewHost(
+            pool = pool,
+            tabId = tabId,
+            modifier = Modifier.fillMaxSize().padding(
+                bottom = with(density) {
+                    (fullDockHidePx - dockOffset.value).coerceAtLeast(0f).toDp()
+                }
+            )
+        )
+        if (findVisible) {
+            Row(
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .background(BrowserSheet, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BasicTextField(
+                    value = findQuery,
+                    onValueChange = {
+                        findQuery = it
+                        if (it.isNotBlank()) pool.find(tabId, it) else pool.clearFind(tabId)
+                    },
+                    modifier = Modifier.weight(1f),
+                    cursorBrush = SolidColor(Color.White),
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                    decorationBox = { inner ->
+                        Box {
+                            if (findQuery.isEmpty()) Text("Find in page", color = Color.LightGray)
+                            inner()
                         }
-                    )
-                    IconButton(onClick = { pool.findNext(tabId, false) }) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Previous match", tint = Color.White)
                     }
-                    IconButton(onClick = { pool.findNext(tabId, true) }) {
-                        Icon(Icons.Rounded.ArrowForward, contentDescription = "Next match", tint = Color.White)
-                    }
-                    IconButton(onClick = {
-                        pool.clearFind(tabId)
-                        findQuery = ""
-                        findVisible = false
-                    }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close find", tint = Color.White)
-                    }
+                )
+                IconButton(onClick = { pool.findNext(tabId, false) }) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Previous match", tint = Color.White)
+                }
+                IconButton(onClick = { pool.findNext(tabId, true) }) {
+                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Next match", tint = Color.White)
+                }
+                IconButton(onClick = {
+                    pool.clearFind(tabId)
+                    findQuery = ""
+                    findVisible = false
+                }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close find", tint = Color.White)
                 }
             }
         }
-        CoreBottomDock(
-            s = s,
-            browserMode = true,
-            onOpenTabs = onOpenTabs,
-            onNewSearch = onNewSearch,
-            onRightAction = { actionsVisible = true }
-        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .graphicsLayer { translationY = dockOffset.value }
+        ) {
+            CoreBottomDock(
+                s = s, browserMode = true, onOpenTabs = onOpenTabs, onNewSearch = onNewSearch,
+                onRightAction = { actionsVisible = true }, onSwipeTab = onSwipeTab
+            )
+            if (snapshot.loading) LinearProgressIndicator(
+                progress = { snapshot.progress.coerceIn(0f, 1f) },
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(3.dp),
+                color = Color(0xFF1CC9F6), trackColor = Color.Transparent
+            )
+        }
     }
 
     if (actionsVisible) {
@@ -190,10 +222,18 @@ private fun PageActionSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { pool.goBack(tabId) }, enabled = snapshot.canGoBack) {
-                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(
+                        Icons.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = if (snapshot.canGoBack) Color.White else Color.White.copy(alpha = 0.35f)
+                    )
                 }
                 IconButton(onClick = { pool.goForward(tabId) }, enabled = snapshot.canGoForward) {
-                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Forward", tint = Color.White)
+                    Icon(
+                        Icons.Rounded.ArrowForward,
+                        contentDescription = "Forward",
+                        tint = if (snapshot.canGoForward) Color.White else Color.White.copy(alpha = 0.35f)
+                    )
                 }
                 Text(
                     host,
@@ -208,22 +248,25 @@ private fun PageActionSheet(
                 IconButton(onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Page URL", snapshot.url))
+                    Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                    onDismiss()
                 }) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy URL", tint = Color.White)
                 }
-                IconButton(onClick = { pool.reload(tabId) }) {
+                IconButton(onClick = { pool.reload(tabId); onDismiss() }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = Color.White)
                 }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = (22f * s).dp)
                     .height((97f * s).dp)
-                    .background(BrowserTiles, RoundedCornerShape((15f * s).dp))
+                    .background(BrowserSheet, RoundedCornerShape((15f * s).dp))
                     .padding((2f * s).dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 ActionTile(
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(topStart = (13f * s).dp, bottomStart = (13f * s).dp),
                     label = if (isPinned) "Pinned" else "Pin",
                     selected = isPinned,
                     icon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
@@ -231,12 +274,14 @@ private fun PageActionSheet(
                 )
                 ActionTile(
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(0.dp),
                     label = "Find",
                     icon = { Icon(Icons.Rounded.FindInPage, contentDescription = null) },
                     onClick = onFind
                 )
                 ActionTile(
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(0.dp),
                     label = "Share",
                     icon = { Icon(Icons.Rounded.IosShare, contentDescription = null) },
                     onClick = {
@@ -245,34 +290,58 @@ private fun PageActionSheet(
                             putExtra(Intent.EXTRA_TEXT, snapshot.url)
                         }
                         context.startActivity(Intent.createChooser(intent, "Share page"))
+                        onDismiss()
                     }
                 )
                 ActionTile(
                     modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(topEnd = (13f * s).dp, bottomEnd = (13f * s).dp),
                     label = if (snapshot.desktopSite) "Desktop on" else "Desktop",
                     selected = snapshot.desktopSite,
                     icon = { Icon(Icons.Rounded.DesktopWindows, contentDescription = null) },
-                    onClick = { pool.setDesktopSite(tabId, !snapshot.desktopSite) }
+                    onClick = { pool.setDesktopSite(tabId, !snapshot.desktopSite); onDismiss() }
                 )
             }
             Spacer(Modifier.height((34f * s).dp))
             Row(
-                modifier = Modifier.fillMaxWidth().height((56f * s).dp),
+                modifier = Modifier.fillMaxWidth().height((64f * s).dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = { zoom = (zoom - 10).coerceAtLeast(50); pool.zoom(tabId, zoom) }) {
-                    Icon(Icons.Rounded.Remove, contentDescription = "Zoom out", tint = Color.White)
+                Column(verticalArrangement = Arrangement.Center) {
+                    Text(
+                        "Zoom",
+                        color = Color.White,
+                        fontSize = (18f * s).sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        zoom.toString() + "%",
+                        color = Color(0xFFE2E3E5),
+                        fontSize = (14f * s).sp
+                    )
                 }
-                Text(
-                    zoom.toString() + "%",
-                    color = Color.White,
-                    fontSize = (16f * s).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = (22f * s).dp)
-                )
-                IconButton(onClick = { zoom = (zoom + 10).coerceAtMost(200); pool.zoom(tabId, zoom) }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Zoom in", tint = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { zoom = (zoom + 10).coerceAtMost(200); pool.zoom(tabId, zoom) },
+                        enabled = zoom < 200
+                    ) {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "Zoom in",
+                            tint = if (zoom < 200) Color.White else Color.White.copy(alpha = 0.35f)
+                        )
+                    }
+                    IconButton(
+                        onClick = { zoom = (zoom - 10).coerceAtLeast(50); pool.zoom(tabId, zoom) },
+                        enabled = zoom > 50
+                    ) {
+                        Icon(
+                            Icons.Rounded.Remove,
+                            contentDescription = "Zoom out",
+                            tint = if (zoom > 50) Color.White else Color.White.copy(alpha = 0.35f)
+                        )
+                    }
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -284,6 +353,7 @@ private fun PageActionSheet(
 @Composable
 private fun ActionTile(
     modifier: Modifier,
+    shape: RoundedCornerShape,
     label: String,
     selected: Boolean = false,
     icon: @Composable () -> Unit,
@@ -291,7 +361,8 @@ private fun ActionTile(
 ) {
     Column(
         modifier = modifier.fillMaxSize()
-            .background(if (selected) Color(0xFF555B68) else Color.Transparent, RoundedCornerShape(12.dp))
+            .background(if (selected) Color(0xFF555B68) else BrowserTiles, shape)
+            .clip(shape)
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center

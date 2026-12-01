@@ -12,6 +12,17 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import android.widget.Toast
@@ -28,6 +39,8 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     val configuration = LocalConfiguration.current
     val s = configuration.screenWidthDp / 462f
     val pool = remember { WebViewPool(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     SideEffect { pool.updateActivityContext(context) }
     val tabs = remember {
         mutableStateListOf(CoreTab(id = 1L))
@@ -39,10 +52,11 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
     var lastClosed by remember { mutableStateOf<ClosedTab?>(null) }
     val snapshots by pool.snapshots.collectAsState()
-    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+    val tabSnapshots by pool.tabSnapshots.collectAsState()
+    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
     val snapshot = snapshots[activeTabId] ?: PageSnapshot(
-        url = activeTab.url,
-        title = activeTab.title
+        url = activeTab?.url.orEmpty(),
+        title = activeTab?.title.orEmpty()
     )
 
     LaunchedEffect(activeTabId, snapshot.url, snapshot.title) {
@@ -61,30 +75,27 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
 
     fun newTab(openSearch: Boolean) {
+        pool.captureSnapshot(activeTabId.toString())
         val tab = CoreTab(id = nextId++)
         tabs.add(tab)
         activeTabId = tab.id
         screen = if (openSearch) CoreScreen.SEARCH else CoreScreen.HOME
     }
 
-    fun closeTab(tab: CoreTab) {
-        val index = tabs.indexOfFirst { it.id == tab.id }
-        if (index < 0) return
-        lastClosed = ClosedTab(tab, index)
-        pool.destroy(tab.id)
-        if (tabs.size == 1) {
-            tabs.clear()
-            val replacement = CoreTab(id = nextId++)
-            tabs.add(replacement)
-            activeTabId = replacement.id
-            screen = CoreScreen.TABS
-        } else {
-            tabs.removeAt(index)
-            if (activeTabId == tab.id) {
-                val replacement = tabs[index.coerceAtMost(tabs.lastIndex)]
-                activeTabId = replacement.id
-            }
-            screen = CoreScreen.TABS
+    fun openTabSwitcher() {
+        if (tabs.isEmpty()) return
+        tabs.forEach { pool.captureSnapshot(it.id.toString()) }
+        screen = CoreScreen.TABS
+    }
+
+    fun selectAdjacentTab(direction: Int) {
+        if (direction == 0 || tabs.size < 2) return
+        pool.captureSnapshot(activeTabId.toString())
+        val index = tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+        val next = (index + direction.compareTo(0)).coerceIn(0, tabs.lastIndex)
+        if (next != index) {
+            activeTabId = tabs[next].id
+            screen = if (tabs[next].url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
         }
     }
 
@@ -99,8 +110,41 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         lastClosed = null
     }
 
+
+    fun closeTab(tab: CoreTab) {
+        val index = tabs.indexOfFirst { it.id == tab.id }
+        if (index < 0) return
+        lastClosed = ClosedTab(tab, index)
+        pool.destroy(tab.id)
+        if (tabs.size == 1) {
+            tabs.clear()
+            activeTabId = 0L
+            screen = CoreScreen.HOME
+        } else {
+            tabs.removeAt(index)
+            if (activeTabId == tab.id) {
+                val replacement = tabs[index.coerceAtMost(tabs.lastIndex)]
+                activeTabId = replacement.id
+            }
+            screen = CoreScreen.TABS
+        }
+        scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = "Tab closed",
+                actionLabel = "Undo",
+                withDismissAction = true
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) undoClose()
+        }
+    }
+
     fun submitSearch(target: String) {
         if (target.isBlank()) return
+        if (tabs.isEmpty()) {
+            val tab = CoreTab(id = nextId++)
+            tabs.add(tab)
+            activeTabId = tab.id
+        }
         val currentIndex = tabs.indexOfFirst { it.id == activeTabId }
         if (currentIndex >= 0) {
             val uri = android.net.Uri.parse(target)
@@ -119,19 +163,21 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         }
     }
 
-    BackHandler(enabled = screen != CoreScreen.HOME || snapshot.canGoBack) {
+    BackHandler(enabled = screen != CoreScreen.HOME) {
         when (screen) {
-            CoreScreen.SEARCH -> screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-            CoreScreen.TABS -> screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            CoreScreen.SEARCH -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            CoreScreen.TABS -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
             CoreScreen.BROWSER -> if (snapshot.canGoBack) pool.goBack(activeTabId) else screen = CoreScreen.HOME
             CoreScreen.HOME -> Unit
         }
     }
 
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     when (screen) {
         CoreScreen.HOME -> HomeScreen(
             s = s,
-            onOpenTabs = { screen = CoreScreen.TABS },
+            hasTabs = tabs.isNotEmpty(),
+            onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
             onSettings = {
                 Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
@@ -142,19 +188,21 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             tabId = activeTabId,
             snapshot = snapshot,
             s = s,
-            onOpenTabs = { screen = CoreScreen.TABS },
+            onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
-            isPinned = activeTab.pinned,
+            isPinned = activeTab?.pinned ?: false,
+            onSwipeTab = ::selectAdjacentTab,
             onTogglePin = { pinned ->
                 val index = tabs.indexOfFirst { it.id == activeTabId }
                 if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
             }
         )
         CoreScreen.SEARCH -> {
-            if (activeTab.url.isBlank()) {
+            if (activeTab?.url.isNullOrBlank()) {
                 HomeScreen(
                     s = s,
-                    onOpenTabs = { screen = CoreScreen.TABS },
+                    hasTabs = tabs.isNotEmpty(),
+                    onOpenTabs = ::openTabSwitcher,
                     onNewSearch = { screen = CoreScreen.SEARCH },
                     onSettings = {
                         Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
@@ -166,10 +214,11 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     tabId = activeTabId,
                     snapshot = snapshot,
                     s = s,
-                    onOpenTabs = { screen = CoreScreen.TABS },
+                    onOpenTabs = ::openTabSwitcher,
                     onNewSearch = { screen = CoreScreen.SEARCH },
-                    isPinned = activeTab.pinned,
-                    onTogglePin = { pinned ->
+                    isPinned = activeTab?.pinned ?: false,
+                    onSwipeTab = ::selectAdjacentTab,
+            onTogglePin = { pinned ->
                         val index = tabs.indexOfFirst { it.id == activeTabId }
                         if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
                     }
@@ -178,13 +227,14 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             SearchBottomSheet(
                 s = s,
                 onDismiss = {
-                    screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+                    screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
                 },
                 onSubmit = ::submitSearch
             )
         }
         CoreScreen.TABS -> TabSwitcherScreen(
             tabs = tabs.toList(),
+            snapshots = tabSnapshots,
             activeTabId = activeTabId,
             s = s,
             onSelect = { selected ->
@@ -195,9 +245,31 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onClose = ::closeTab,
             onUndoClose = ::undoClose,
             onNewSearch = { newTab(openSearch = true) },
+            onClearAllTabs = {
+                tabs.toList().forEach { pool.destroy(it.id) }
+                tabs.clear()
+                activeTabId = 0L
+                lastClosed = null
+                screen = CoreScreen.HOME
+            },
             onDismiss = {
-                screen = if (activeTab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+                screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
             }
         )
+    }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+            .padding(bottom = (92f * s).dp)
+    ) { data ->
+        Snackbar(
+            snackbarData = data,
+            containerColor = Color(0xFF2D2E32),
+            contentColor = Color.White,
+            actionColor = Color(0xFF5988FC),
+            dismissActionContentColor = Color.White,
+            shape = RoundedCornerShape((16f * s).dp)
+        )
+    }
     }
 }
