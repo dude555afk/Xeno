@@ -99,6 +99,7 @@ fun VoiceSearchOverlay(
     var partialText by remember { mutableStateOf("") }
     var rms by remember { mutableFloatStateOf(0f) }
     var listening by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
     var lastWordCount by remember { mutableIntStateOf(0) }
 
     fun startListening() {
@@ -128,6 +129,7 @@ fun VoiceSearchOverlay(
     }
 
     fun dismissAndCancel() {
+        closing = true
         listening = false
         recognizer?.cancel()
         currentOnDismiss.value.invoke()
@@ -136,7 +138,9 @@ fun VoiceSearchOverlay(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startListening() else transcription = "Microphone permission needed"
+        if (!closing) {
+            if (granted) startListening() else transcription = "Microphone permission needed"
+        }
     }
 
     DisposableEffect(Unit) {
@@ -156,22 +160,26 @@ fun VoiceSearchOverlay(
             }
 
             override fun onRmsChanged(rmsdB: Float) {
+                if (closing) return
                 val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
                 rms = lerp(rms, normalized, 0.24f)
             }
 
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
+                if (closing) return
                 listening = false
             }
 
             override fun onError(error: Int) {
+                if (closing) return
                 listening = false
                 rms = 0f
                 transcription = VoiceNoMatch
             }
 
             override fun onResults(results: Bundle?) {
+                if (closing) return
                 listening = false
                 rms = 0f
                 val spoken = results
@@ -180,6 +188,7 @@ fun VoiceSearchOverlay(
                     ?.trim()
                     .orEmpty()
                 if (spoken.isNotBlank()) {
+                    closing = true
                     currentOnSubmit.value.invoke(resolveSearchTarget(spoken))
                 } else {
                     transcription = VoiceNoMatch
@@ -187,6 +196,7 @@ fun VoiceSearchOverlay(
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
+                if (closing) return
                 val value = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -206,6 +216,7 @@ fun VoiceSearchOverlay(
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
         onDispose {
+            closing = true
             listening = false
             runCatching { speech?.cancel() }
             runCatching { speech?.destroy() }
@@ -385,6 +396,7 @@ fun VoiceSearchOverlay(
                 .background(Color.White.copy(alpha = 0.18f))
                 .clickable {
                     if (partialText.isNotBlank()) {
+                        closing = true
                         currentOnSubmit.value.invoke(resolveSearchTarget(partialText))
                     } else if (!listening) {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
