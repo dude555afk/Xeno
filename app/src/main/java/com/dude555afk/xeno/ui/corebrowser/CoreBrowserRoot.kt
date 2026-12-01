@@ -51,6 +51,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         mutableStateOf(if (initialUrl.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER)
     }
     var lastClosed by remember { mutableStateOf<ClosedTab?>(null) }
+    var voiceVisible by remember { mutableStateOf(false) }
     val snapshots by pool.snapshots.collectAsState()
     val tabSnapshots by pool.tabSnapshots.collectAsState()
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
@@ -179,6 +180,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             hasTabs = tabs.isNotEmpty(),
             onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
+            onVoiceSearch = { voiceVisible = true },
             onSettings = {
                 Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
             }
@@ -190,6 +192,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             s = s,
             onOpenTabs = ::openTabSwitcher,
             onNewSearch = { screen = CoreScreen.SEARCH },
+            onVoiceSearch = { voiceVisible = true },
             isPinned = activeTab?.pinned ?: false,
             onSwipeTab = ::selectAdjacentTab,
             onTogglePin = { pinned ->
@@ -204,6 +207,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     hasTabs = tabs.isNotEmpty(),
                     onOpenTabs = ::openTabSwitcher,
                     onNewSearch = { screen = CoreScreen.SEARCH },
+                    onVoiceSearch = { voiceVisible = true },
                     onSettings = {
                         Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
                     }
@@ -216,6 +220,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     s = s,
                     onOpenTabs = ::openTabSwitcher,
                     onNewSearch = { screen = CoreScreen.SEARCH },
+                    onVoiceSearch = { voiceVisible = true },
                     isPinned = activeTab?.pinned ?: false,
                     onSwipeTab = ::selectAdjacentTab,
             onTogglePin = { pinned ->
@@ -254,6 +259,17 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             },
             onDismiss = {
                 screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            }
+        )
+    }
+    if (voiceVisible) {
+        VoiceSearchOverlay(
+            s = s,
+            onDismiss = { voiceVisible = false },
+            onSubmit = { spokenTarget ->
+                voiceVisible = false
+                if (activeTab?.url.isNullOrBlank()) newTab(openSearch = false)
+                submitSearch(spokenTarget)
             }
         )
     }
