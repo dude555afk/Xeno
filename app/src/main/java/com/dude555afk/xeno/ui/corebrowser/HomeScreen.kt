@@ -4,10 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.input.pointer.awaitPointerEventScope
-import androidx.compose.ui.input.pointer.awaitEachGesture
-import androidx.compose.ui.input.pointer.awaitFirstDown
-import androidx.compose.ui.input.pointer.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -327,18 +326,26 @@ fun CoreBottomDock(
                 .pointerInput(onNewSearch, onVoiceSearch) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
-                        val released = withTimeoutOrNull(180L) { waitForUpOrCancellation() }
-                        if (released != null) {
-                            onNewSearch()
-                        } else {
-                            val stillPressed = awaitPointerEventScope {
-                                currentEvent.changes.any { it.pressed }
+                        val outcome = withTimeoutOrNull(180L) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val change = awaitPointerEvent().changes.first()
+                                    if (!change.pressed) return@awaitPointerEventScope true
+                                    if (change.position != change.previousPosition) {
+                                        return@awaitPointerEventScope false
+                                    }
+                                }
+                                false
                             }
-                            if (stillPressed) {
+                        }
+                        when (outcome) {
+                            true -> onNewSearch()
+                            null -> {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onVoiceSearch()
                                 waitForUpOrCancellation()
                             }
+                            false -> Unit
                         }
                     }
                 },
