@@ -131,6 +131,7 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                     val gestureScope = this
                     val tracker = VelocityTracker()
                     var spinJob: Job? = null
+                    var returnJob: Job? = null
                     var startAngle = 0f
                     var lastTouchAngle = 0f
                     var accumulatedDragRadians = 0f
@@ -138,9 +139,8 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                     var ty = 0f
 
                     fun finishDrag(omega0Deg: Float) {
-                        spinJob = gestureScope.launch {
-                            rotation.snapTo(dragRotation)
-                            isDragging = false
+                        returnJob?.cancel()
+                        returnJob = gestureScope.launch {
                             coroutineScope {
                                 launch {
                                     offsetX.snapTo(dragTranslationX)
@@ -156,41 +156,49 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                                         spring(stiffness = 260f, dampingRatio = 0.68f)
                                     )
                                 }
-
-                                val spinStart = rotation.value
-                                var elapsedSec = 0f
-                                var lastFrame = 0L
-                                var lastBoundary = floor(spinStart / 45f).toInt()
-                                while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
-                                    val frame = withFrameNanos { it }
-                                    if (lastFrame != 0L) {
-                                        elapsedSec += (frame - lastFrame) / 1_000_000_000f
-                                    }
-                                    lastFrame = frame
-                                    val angle = spinStart + (omega0Deg / 1.15f) *
-                                        (1f - exp(-1.15f * elapsedSec))
-                                    rotation.snapTo(angle)
-                                    val boundary = floor(angle / 45f).toInt()
-                                    val step = if (boundary >= lastBoundary) 1 else -1
-                                    while (lastBoundary != boundary) {
-                                        lastBoundary += step
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                }
-
-                                // Always finish upright, even when the release speed is below threshold.
-                                rotation.animateTo(
-                                    (rotation.value / 360f).roundToInt() * 360f,
-                                    animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
-                                )
                             }
                         }
-                    }
 
+                        spinJob?.cancel()
+                        spinJob = gestureScope.launch {
+                            rotation.snapTo(dragRotation)
+                            isDragging = false
+
+                            val spinStart = rotation.value
+                            var elapsedSec = 0f
+                            var lastFrame = 0L
+                            var lastBoundary = floor(spinStart / 45f).toInt()
+                            while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
+                                val frame = withFrameNanos { it }
+                                if (lastFrame != 0L) {
+                                    elapsedSec += (frame - lastFrame) / 1_000_000_000f
+                                }
+                                lastFrame = frame
+                                val angle = spinStart + (omega0Deg / 1.15f) *
+                                    (1f - exp(-1.15f * elapsedSec))
+                                rotation.snapTo(angle)
+                                val boundary = floor(angle / 45f).toInt()
+                                val step = if (boundary >= lastBoundary) 1 else -1
+                                while (lastBoundary != boundary) {
+                                    lastBoundary += step
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+
+                            // Always snap upright, even when the release speed is below threshold.
+                            val nearestUpright = (rotation.value / 360f).roundToInt() * 360f
+                            rotation.animateTo(
+                                nearestUpright,
+                                animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
+                            )
+                        }
+                    }
                     detectDragGestures(
                         onDragStart = { point ->
                             spinJob?.cancel()
                             spinJob = null
+                            returnJob?.cancel()
+                            returnJob = null
                             tracker.resetTracking()
                             tracker.addPosition(android.os.SystemClock.uptimeMillis(), point)
                             startAngle = rotation.value

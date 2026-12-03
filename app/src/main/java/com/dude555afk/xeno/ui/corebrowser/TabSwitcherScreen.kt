@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
@@ -117,7 +118,15 @@ fun TabSwitcherScreen(
             animationSpec = spring(stiffness = 350f, dampingRatio = 0.80f)
         )
     ) {
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val maxWidthPx = constraints.maxWidth.toFloat()
+        val maxHeightPx = constraints.maxHeight.toFloat()
+        val cardWidthPx = with(density) { (294f * s).dp.toPx() }
+        val cardHeightPx = with(density) { (554f * s).dp.toPx() }
+        val targetScaleX = maxWidthPx / cardWidthPx
+        val targetScaleY = maxHeightPx / cardHeightPx
+
         // Layer 1: full-screen ambient backdrop.
         AmbientMeshBackdrop(Modifier.fillMaxSize())
 
@@ -138,6 +147,8 @@ fun TabSwitcherScreen(
                     tab = tab,
                     s = s,
                     snapshot = snapshots[tab.id.toString()],
+                    targetScaleX = targetScaleX,
+                    targetScaleY = targetScaleY,
                     onSelect = { exitThen { onSelect(tab) } },
                     onClose = { hasClosedTab = true; closeWithUndo(tab) },
                     onExpandProgress = { expandProgress = it }
@@ -216,6 +227,8 @@ private fun TabPreviewCard(
     tab: CoreTab,
     s: Float,
     snapshot: ImageBitmap?,
+    targetScaleX: Float,
+    targetScaleY: Float,
     onSelect: () -> Unit,
     onClose: () -> Unit,
     onExpandProgress: (Float) -> Unit
@@ -238,8 +251,8 @@ private fun TabPreviewCard(
             .graphicsLayer {
                 translationY = if (offset.value < 0f) offset.value else 0f
                 val p = (offset.value / expandThresholdPx).coerceIn(0f, 1f)
-                scaleX = 1f + 0.571f * p
-                scaleY = 1f + 0.571f * p
+                scaleX = 1f + (targetScaleX - 1f) * p
+                scaleY = 1f + (targetScaleY - 1f) * p
                 alpha = if (offset.value < 0f) (1f - abs(offset.value) / fadeDistancePx).coerceIn(0f, 1f) else 1f
             }
             .pointerInput(tab.id) {

@@ -109,11 +109,7 @@ fun BrowserScreen(
         WebViewHost(
             pool = pool,
             tabId = tabId,
-            modifier = Modifier.fillMaxSize().padding(
-                bottom = with(density) {
-                    (fullDockHidePx - dockOffset.value).coerceAtLeast(0f).toDp()
-                }
-            )
+            modifier = Modifier.fillMaxSize()
         )
         if (findVisible) {
             Row(
