@@ -196,7 +196,8 @@ fun SearchBottomSheet(
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .padding(
-                                    horizontal = (22f * s).dp,
+                                    start = (22f * s).dp,
+                                    end = (22f * s).dp,
                                     top = (22f * s).dp
                                 )
                                 .height((68f * s).dp)
