@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -55,7 +56,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import com.dude555afk.xeno.core.browser.CoreTab
 import kotlinx.coroutines.launch
@@ -119,13 +123,8 @@ fun TabSwitcherScreen(
         )
     ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val maxWidthPx = constraints.maxWidth.toFloat()
-        val maxHeightPx = constraints.maxHeight.toFloat()
-        val cardWidthPx = with(density) { (294f * s).dp.toPx() }
-        val cardHeightPx = with(density) { (554f * s).dp.toPx() }
-        val targetScaleX = maxWidthPx / cardWidthPx
-        val targetScaleY = maxHeightPx / cardHeightPx
+        val viewportWidth = maxWidth
+        val viewportHeight = maxHeight
 
         // Layer 1: full-screen ambient backdrop.
         AmbientMeshBackdrop(Modifier.fillMaxSize())
@@ -134,6 +133,7 @@ fun TabSwitcherScreen(
         // scale is not clipped by the header or dock layout bounds.
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = (expandProgress == 0f),
             key = { page -> tabs.getOrNull(page)?.id ?: page },
             modifier = Modifier.fillMaxSize(),
             pageSize = PageSize.Fixed((294f * s).dp),
@@ -147,9 +147,10 @@ fun TabSwitcherScreen(
                     tab = tab,
                     s = s,
                     snapshot = snapshots[tab.id.toString()],
-                    targetScaleX = targetScaleX,
-                    targetScaleY = targetScaleY,
+                    viewportWidth = viewportWidth,
+                    viewportHeight = viewportHeight,
                     onSelect = { exitThen { onSelect(tab) } },
+                    onExpandComplete = { onSelect(tab) },
                     onClose = { hasClosedTab = true; closeWithUndo(tab) },
                     onExpandProgress = { expandProgress = it }
                 )
@@ -227,9 +228,10 @@ private fun TabPreviewCard(
     tab: CoreTab,
     s: Float,
     snapshot: ImageBitmap?,
-    targetScaleX: Float,
-    targetScaleY: Float,
+    viewportWidth: Dp,
+    viewportHeight: Dp,
     onSelect: () -> Unit,
+    onExpandComplete: () -> Unit,
     onClose: () -> Unit,
     onExpandProgress: (Float) -> Unit
 ) {
@@ -241,101 +243,127 @@ private fun TabPreviewCard(
     val expandProgress = (offset.value / expandThresholdPx).coerceIn(0f, 1f)
     val fadeDistancePx = with(density) { (520f * s).dp.toPx() }
     val maxSwipePx = with(density) { (700f * s).dp.toPx() }
+    val cardWidth = (294f * s).dp
+    val cardHeight = (554f * s).dp
     val domain = runCatching { android.net.Uri.parse(tab.url).host }
         .getOrNull()?.removePrefix("www.")?.takeIf { it.isNotBlank() } ?: "New tab"
-    Surface(
-        onClick = onSelect,
-        modifier = Modifier
-            .width((294f * s).dp)
-            .height((554f * s).dp)
-            .graphicsLayer {
-                translationY = if (offset.value < 0f) offset.value else 0f
-                val p = (offset.value / expandThresholdPx).coerceIn(0f, 1f)
-                scaleX = 1f + (targetScaleX - 1f) * p
-                scaleY = 1f + (targetScaleY - 1f) * p
-                alpha = if (offset.value < 0f) (1f - abs(offset.value) / fadeDistancePx).coerceIn(0f, 1f) else 1f
-            }
-            .pointerInput(tab.id) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        scope.launch {
-                            offset.snapTo((offset.value + dragAmount).coerceIn(-maxSwipePx, expandThresholdPx))
-                            onExpandProgress((offset.value / expandThresholdPx).coerceIn(0f, 1f))
-                        }
-                    },
-                    onDragEnd = {
-                        if (offset.value < -closeThresholdPx) {
-                            onClose()
-                        } else if ((offset.value / expandThresholdPx).coerceIn(0f, 1f) > 0.35f) {
+
+    BoxWithConstraints(
+        modifier = Modifier.size(cardWidth, cardHeight)
+            .zIndex(if (expandProgress > 0f) 10f else 0f)
+    ) {
+        val currentW = lerp(cardWidth, viewportWidth, expandProgress)
+        val currentH = lerp(cardHeight, viewportHeight, expandProgress)
+
+        Surface(
+            onClick = onSelect,
+            modifier = Modifier
+                .then(
+                    if (offset.value >= 0f) {
+                        Modifier.requiredSize(currentW, currentH)
+                    } else {
+                        Modifier.size(cardWidth, cardHeight)
+                    }
+                )
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    translationY = if (offset.value < 0f) offset.value else 0f
+                    alpha = if (offset.value < 0f) {
+                        (1f - abs(offset.value) / fadeDistancePx).coerceIn(0f, 1f)
+                    } else {
+                        1f
+                    }
+                }
+                .pointerInput(tab.id) {
+                    detectVerticalDragGestures(
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
                             scope.launch {
-                                offset.animateTo(expandThresholdPx, tween(180, easing = FastOutSlowInEasing)) {
-                                    onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
-                                }
-                                onSelect()
+                                offset.snapTo(
+                                    (offset.value + dragAmount).coerceIn(-maxSwipePx, expandThresholdPx)
+                                )
+                                onExpandProgress((offset.value / expandThresholdPx).coerceIn(0f, 1f))
                             }
-                        } else {
+                        },
+                        onDragEnd = {
+                            if (offset.value < -closeThresholdPx) {
+                                onClose()
+                            } else if ((offset.value / expandThresholdPx).coerceIn(0f, 1f) > 0.35f) {
+                                scope.launch {
+                                    offset.animateTo(
+                                        expandThresholdPx,
+                                        tween(180, easing = FastOutSlowInEasing)
+                                    ) {
+                                        onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
+                                    }
+                                    onExpandComplete()
+                                }
+                            } else {
+                                scope.launch {
+                                    offset.animateTo(
+                                        0f,
+                                        animationSpec = spring(stiffness = 350f, dampingRatio = 0.86f)
+                                    ) {
+                                        onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
+                                    }
+                                    onExpandProgress(0f)
+                                }
+                            }
+                        },
+                        onDragCancel = {
                             scope.launch {
-                                offset.animateTo(0f, animationSpec = spring(stiffness = 350f, dampingRatio = 0.86f)) {
+                                offset.animateTo(0f) {
                                     onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
                                 }
                                 onExpandProgress(0f)
                             }
                         }
-                    },
-                    onDragCancel = {
-                        scope.launch {
-                            offset.animateTo(0f) {
-                                onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
-                            }
-                            onExpandProgress(0f)
-                        }
-                    }
-                )
-            },
-        shape = RoundedCornerShape((15f * s * (1f - expandProgress)).dp),
-        color = Color(0xFF202126),
-        border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF3E3F43))
-    ) {
-        Box(Modifier.fillMaxSize().background(Color(0xFF202126))) {
-            if (snapshot != null) {
-                Image(
-                    bitmap = snapshot,
-                    contentDescription = tab.title,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding((20f * s).dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        domain,
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = (16f * s).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
                     )
-                    Column {
+                },
+            shape = RoundedCornerShape((15f * s * (1f - expandProgress)).dp),
+            color = Color(0xFF202126),
+            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF3E3F43))
+        ) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF202126))) {
+                if (snapshot != null) {
+                    Image(
+                        bitmap = snapshot,
+                        contentDescription = tab.title,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding((20f * s).dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Text(
-                            tab.title.ifBlank { "New tab" },
-                            color = Color.White,
-                            fontSize = (20f * s).sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 3,
+                            domain,
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = (16f * s).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            tab.url,
-                            color = Color.White.copy(alpha = 0.55f),
-                            fontSize = (12f * s).sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = (8f * s).dp)
-                        )
+                        Column {
+                            Text(
+                                tab.title.ifBlank { "New tab" },
+                                color = Color.White,
+                                fontSize = (20f * s).sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                tab.url,
+                                color = Color.White.copy(alpha = 0.55f),
+                                fontSize = (12f * s).sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = (8f * s).dp)
+                            )
+                        }
                     }
                 }
             }

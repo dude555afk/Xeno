@@ -52,6 +52,8 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
     var lastClosed by remember { mutableStateOf<ClosedTab?>(null) }
     var voiceVisible by remember { mutableStateOf(false) }
+    var searchFromBrowser by remember { mutableStateOf(false) }
+    var searchOriginTab by remember { mutableStateOf<CoreTab?>(null) }
     val snapshots by pool.snapshots.collectAsState()
     val tabSnapshots by pool.tabSnapshots.collectAsState()
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
@@ -166,11 +168,28 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
 
     BackHandler(enabled = screen != CoreScreen.HOME) {
         when (screen) {
-            CoreScreen.SEARCH -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            CoreScreen.SEARCH -> {
+                searchFromBrowser = false
+                searchOriginTab = null
+                screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            }
             CoreScreen.TABS -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
             CoreScreen.BROWSER -> if (snapshot.canGoBack) pool.goBack(activeTabId) else screen = CoreScreen.HOME
             CoreScreen.HOME -> Unit
         }
+    }
+
+    fun openSearchFromHome() {
+        searchFromBrowser = false
+        searchOriginTab = null
+        screen = CoreScreen.SEARCH
+    }
+
+    fun openSearchFromBrowser() {
+        pool.captureSnapshot(activeTabId.toString())
+        searchFromBrowser = true
+        searchOriginTab = activeTab
+        screen = CoreScreen.SEARCH
     }
 
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
@@ -179,7 +198,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             s = s,
             hasTabs = tabs.isNotEmpty(),
             onOpenTabs = ::openTabSwitcher,
-            onNewSearch = { screen = CoreScreen.SEARCH },
+            onNewSearch = ::openSearchFromHome,
             onVoiceSearch = { voiceVisible = true },
             onSettings = {
                 Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
@@ -191,7 +210,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             snapshot = snapshot,
             s = s,
             onOpenTabs = ::openTabSwitcher,
-            onNewSearch = { screen = CoreScreen.SEARCH },
+            onNewSearch = ::openSearchFromBrowser,
             onVoiceSearch = { voiceVisible = true },
             isPinned = activeTab?.pinned ?: false,
             onSwipeTab = ::selectAdjacentTab,
@@ -206,7 +225,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     s = s,
                     hasTabs = tabs.isNotEmpty(),
                     onOpenTabs = ::openTabSwitcher,
-                    onNewSearch = { screen = CoreScreen.SEARCH },
+                    onNewSearch = ::openSearchFromHome,
                     onVoiceSearch = { voiceVisible = true },
                     onSettings = {
                         Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
@@ -219,7 +238,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     snapshot = snapshot,
                     s = s,
                     onOpenTabs = ::openTabSwitcher,
-                    onNewSearch = { screen = CoreScreen.SEARCH },
+                    onNewSearch = ::openSearchFromBrowser,
                     onVoiceSearch = { voiceVisible = true },
                     isPinned = activeTab?.pinned ?: false,
                     onSwipeTab = ::selectAdjacentTab,
@@ -229,13 +248,6 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     }
                 )
             }
-            SearchBottomSheet(
-                s = s,
-                onDismiss = {
-                    screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-                },
-                onSubmit = ::submitSearch
-            )
         }
         CoreScreen.TABS -> TabSwitcherScreen(
             tabs = tabs.toList(),
@@ -262,6 +274,31 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             }
         )
     }
+    SearchBottomSheet(
+        visible = screen == CoreScreen.SEARCH,
+        s = s,
+        peekingTab = searchOriginTab,
+        peekingSnapshot = searchOriginTab?.let { tabSnapshots[it.id.toString()] },
+        recentTabs = tabs.toList(),
+        onDismiss = {
+            searchFromBrowser = false
+            searchOriginTab = null
+            screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+        },
+        onVoiceSearch = { voiceVisible = true },
+        onSelectRecent = { tab ->
+            activeTabId = tab.id
+            searchFromBrowser = false
+            searchOriginTab = null
+            screen = CoreScreen.BROWSER
+        },
+        onSubmit = { target ->
+            if (searchFromBrowser) newTab(openSearch = false)
+            searchFromBrowser = false
+            searchOriginTab = null
+            submitSearch(target)
+        }
+    )
     if (voiceVisible) {
         VoiceSearchOverlay(
             s = s,
