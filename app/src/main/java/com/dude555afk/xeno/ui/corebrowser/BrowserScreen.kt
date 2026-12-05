@@ -82,7 +82,8 @@ fun BrowserScreen(
     onNewSearch: () -> Unit,
     onSwipeTab: (Int) -> Unit,
     isPinned: Boolean,
-    onTogglePin: (Boolean) -> Unit
+    onTogglePin: (Boolean) -> Unit,
+    onVoiceSearch: () -> Unit = {}
 ) {
     var actionsVisible by remember { mutableStateOf(false) }
     var findVisible by remember(tabId) { mutableStateOf(false) }
@@ -93,7 +94,7 @@ fun BrowserScreen(
     val dockOffset = remember { androidx.compose.animation.core.Animatable(0f) }
     DisposableEffect(pool, tabId) {
         pool.onScrollDelta = { id, dy ->
-            if (id == tabId) {
+            if (id == tabId && !findVisible) {
                 val dyDp = with(density) { dy.toDp().value }
                 if (dyDp > 12f) dockHidden = true else if (dyDp < -8f) dockHidden = false
             }
@@ -108,11 +109,7 @@ fun BrowserScreen(
         WebViewHost(
             pool = pool,
             tabId = tabId,
-            modifier = Modifier.fillMaxSize().padding(
-                bottom = with(density) {
-                    (fullDockHidePx - dockOffset.value).coerceAtLeast(0f).toDp()
-                }
-            )
+            modifier = Modifier.fillMaxSize()
         )
         if (findVisible) {
             Row(
@@ -160,7 +157,8 @@ fun BrowserScreen(
         ) {
             CoreBottomDock(
                 s = s, browserMode = true, onOpenTabs = onOpenTabs, onNewSearch = onNewSearch,
-                onRightAction = { actionsVisible = true }, onSwipeTab = onSwipeTab
+                onRightAction = { actionsVisible = true }, onSwipeTab = onSwipeTab,
+                onVoiceSearch = onVoiceSearch
             )
             if (snapshot.loading) LinearProgressIndicator(
                 progress = { snapshot.progress.coerceIn(0f, 1f) },
@@ -214,9 +212,9 @@ private fun PageActionSheet(
             modifier = Modifier.fillMaxWidth().height((660f * s).dp)
                 .padding(horizontal = (18f * s).dp)
         ) {
+            Spacer(Modifier.height((18f * s).dp))
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = (18f * s).dp)
-                    .height((58f * s).dp)
+                modifier = Modifier.fillMaxWidth().height((58f * s).dp)
                     .background(BrowserPill, RoundedCornerShape((29f * s).dp))
                     .padding(horizontal = (7f * s).dp),
                 verticalAlignment = Alignment.CenterVertically
