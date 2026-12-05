@@ -141,16 +141,17 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                     fun finishDrag(omega0Deg: Float) {
                         returnJob?.cancel()
                         returnJob = gestureScope.launch {
+                            offsetX.snapTo(dragTranslationX)
+                            offsetY.snapTo(dragTranslationY)
+                            isDragging = false
                             coroutineScope {
                                 launch {
-                                    offsetX.snapTo(dragTranslationX)
                                     offsetX.animateTo(
                                         0f,
                                         spring(stiffness = 260f, dampingRatio = 0.68f)
                                     )
                                 }
                                 launch {
-                                    offsetY.snapTo(dragTranslationY)
                                     offsetY.animateTo(
                                         0f,
                                         spring(stiffness = 260f, dampingRatio = 0.68f)
@@ -205,8 +206,8 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                             dragTranslationX = offsetX.value
                             dragTranslationY = offsetY.value
                             dragRotation = startAngle
-                            tx = point.x - size.width * 0.5f
-                            ty = point.y - size.height * 0.53f
+                            tx = point.x - (size.width * 0.5f + dragTranslationX)
+                            ty = point.y - (size.height * 0.53f + dragTranslationY)
                             lastTouchAngle = atan2(ty, tx)
                             accumulatedDragRadians = 0f
                             isDragging = true
@@ -215,8 +216,8 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                             tracker.addPosition(change.uptimeMillis, change.position)
                             dragTranslationX += dragAmount.x
                             dragTranslationY += dragAmount.y
-                            tx = change.position.x - size.width * 0.5f
-                            ty = change.position.y - size.height * 0.53f
+                            tx = change.position.x - (size.width * 0.5f + dragTranslationX)
+                            ty = change.position.y - (size.height * 0.53f + dragTranslationY)
                             val touchAngle = atan2(ty, tx)
                             var deltaRadians = touchAngle - lastTouchAngle
                             if (deltaRadians > PI) deltaRadians -= 2f * PI.toFloat()

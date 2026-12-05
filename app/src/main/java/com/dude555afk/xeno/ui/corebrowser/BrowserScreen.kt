@@ -94,7 +94,7 @@ fun BrowserScreen(
     val dockOffset = remember { androidx.compose.animation.core.Animatable(0f) }
     DisposableEffect(pool, tabId) {
         pool.onScrollDelta = { id, dy ->
-            if (id == tabId) {
+            if (id == tabId && !findVisible) {
                 val dyDp = with(density) { dy.toDp().value }
                 if (dyDp > 12f) dockHidden = true else if (dyDp < -8f) dockHidden = false
             }
@@ -212,9 +212,9 @@ private fun PageActionSheet(
             modifier = Modifier.fillMaxWidth().height((660f * s).dp)
                 .padding(horizontal = (18f * s).dp)
         ) {
+            Spacer(Modifier.height((18f * s).dp))
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = (18f * s).dp)
-                    .height((58f * s).dp)
+                modifier = Modifier.fillMaxWidth().height((58f * s).dp)
                     .background(BrowserPill, RoundedCornerShape((29f * s).dp))
                     .padding(horizontal = (7f * s).dp),
                 verticalAlignment = Alignment.CenterVertically

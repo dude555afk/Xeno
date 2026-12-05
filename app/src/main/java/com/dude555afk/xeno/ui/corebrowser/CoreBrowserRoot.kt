@@ -267,6 +267,8 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                 tabs.clear()
                 activeTabId = 0L
                 lastClosed = null
+                searchFromBrowser = false
+                searchOriginTab = null
                 screen = CoreScreen.HOME
             },
             onDismiss = {
@@ -279,7 +281,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         s = s,
         peekingTab = searchOriginTab,
         peekingSnapshot = searchOriginTab?.let { tabSnapshots[it.id.toString()] },
-        recentTabs = tabs.toList(),
+        recentTabs = tabs.filter { it.id != searchOriginTab?.id },
         onDismiss = {
             searchFromBrowser = false
             searchOriginTab = null
@@ -287,10 +289,11 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         },
         onVoiceSearch = { voiceVisible = true },
         onSelectRecent = { tab ->
+            if (tab.url.isNotBlank() && !pool.contains(tab.id)) pool.navigate(tab.id, tab.url)
             activeTabId = tab.id
             searchFromBrowser = false
             searchOriginTab = null
-            screen = CoreScreen.BROWSER
+            screen = if (tab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
         },
         onSubmit = { target ->
             if (searchFromBrowser) newTab(openSearch = false)
@@ -305,7 +308,9 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onDismiss = { voiceVisible = false },
             onSubmit = { spokenTarget ->
                 voiceVisible = false
-                if (activeTab?.url.isNullOrBlank()) newTab(openSearch = false)
+                if (searchFromBrowser) newTab(openSearch = false)
+                searchFromBrowser = false
+                searchOriginTab = null
                 submitSearch(spokenTarget)
             }
         )

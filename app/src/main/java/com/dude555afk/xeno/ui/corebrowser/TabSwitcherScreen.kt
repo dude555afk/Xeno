@@ -93,6 +93,7 @@ fun TabSwitcherScreen(
     var isExiting by remember { mutableStateOf(false) }
     var hasClosedTab by remember { mutableStateOf(false) }
     var expandProgress by remember { mutableFloatStateOf(0f) }
+    var activeGestureTabId by remember { mutableStateOf<Long?>(null) }
     androidx.compose.runtime.LaunchedEffect(Unit) { visible = true }
 
     fun exitThen(action: () -> Unit) {
@@ -134,7 +135,7 @@ fun TabSwitcherScreen(
         // scale is not clipped by the header or dock layout bounds.
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = (expandProgress == 0f),
+            userScrollEnabled = (activeGestureTabId == null),
             key = { page -> tabs.getOrNull(page)?.id ?: page },
             modifier = Modifier.fillMaxSize(),
             pageSize = PageSize.Fixed((294f * s).dp),
@@ -144,6 +145,10 @@ fun TabSwitcherScreen(
         ) { page ->
             val tab = tabs.getOrNull(page)
             if (tab != null) {
+                Box(
+                    modifier = Modifier.fillMaxSize()
+                        .zIndex(if (activeGestureTabId == tab.id) 10f else 0f)
+                ) {
                 TabPreviewCard(
                     tab = tab,
                     s = s,
@@ -153,8 +158,10 @@ fun TabSwitcherScreen(
                     onSelect = { exitThen { onSelect(tab) } },
                     onExpandComplete = { onSelect(tab) },
                     onClose = { hasClosedTab = true; closeWithUndo(tab) },
-                    onExpandProgress = { expandProgress = it }
+                    onExpandProgress = { expandProgress = it },
+                    onGestureActive = { active -> activeGestureTabId = if (active) tab.id else null }
                 )
+                }
             }
         }
 
@@ -234,7 +241,8 @@ private fun TabPreviewCard(
     onSelect: () -> Unit,
     onExpandComplete: () -> Unit,
     onClose: () -> Unit,
-    onExpandProgress: (Float) -> Unit
+    onExpandProgress: (Float) -> Unit,
+    onGestureActive: (Boolean) -> Unit
 ) {
     val offset = remember(tab.id) { androidx.compose.animation.core.Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -277,6 +285,7 @@ private fun TabPreviewCard(
                 }
                 .pointerInput(tab.id) {
                     detectVerticalDragGestures(
+                        onDragStart = { onGestureActive(true) },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
                             scope.launch {
@@ -288,7 +297,11 @@ private fun TabPreviewCard(
                         },
                         onDragEnd = {
                             if (offset.value < -closeThresholdPx) {
-                                onClose()
+                                scope.launch {
+                                    offset.animateTo(-maxSwipePx, tween(140))
+                                    onGestureActive(false)
+                                    onClose()
+                                }
                             } else if ((offset.value / expandThresholdPx).coerceIn(0f, 1f) > 0.35f) {
                                 scope.launch {
                                     offset.animateTo(
@@ -297,6 +310,7 @@ private fun TabPreviewCard(
                                     ) {
                                         onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
                                     }
+                                    onGestureActive(false)
                                     onExpandComplete()
                                 }
                             } else {
@@ -308,6 +322,7 @@ private fun TabPreviewCard(
                                         onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
                                     }
                                     onExpandProgress(0f)
+                                    onGestureActive(false)
                                 }
                             }
                         },
@@ -317,13 +332,17 @@ private fun TabPreviewCard(
                                     onExpandProgress((value / expandThresholdPx).coerceIn(0f, 1f))
                                 }
                                 onExpandProgress(0f)
+                                onGestureActive(false)
                             }
                         }
                     )
                 },
             shape = RoundedCornerShape((15f * s * (1f - expandProgress)).dp),
             color = Color(0xFF202126),
-            border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF3E3F43))
+            border = androidx.compose.foundation.BorderStroke(
+                1.5.dp,
+                Color(0xFF3E3F43).copy(alpha = 1f - expandProgress)
+            )
         ) {
             Box(Modifier.fillMaxSize().background(Color(0xFF202126))) {
                 if (snapshot != null) {

@@ -89,7 +89,7 @@ fun SearchBottomSheet(
         visible = visible,
         modifier = Modifier.fillMaxSize(),
         enter = fadeIn(tween(150)),
-        exit = fadeOut(tween(150))
+        exit = fadeOut(tween(200))
     ) {
         Box(Modifier.fillMaxSize()) {
             Box(
@@ -271,7 +271,17 @@ fun SearchBottomSheet(
                             }
                         }
 
-                        if (query.isBlank()) {
+                        if (query.isBlank() && filteredRecentTabs.isEmpty()) {
+                            Text(
+                                "Your recent pages will appear here",
+                                color = Color.White.copy(alpha = 0.45f),
+                                fontSize = (14f * s).sp,
+                                modifier = Modifier.padding(
+                                    horizontal = (28f * s).dp,
+                                    vertical = (24f * s).dp
+                                )
+                            )
+                        } else if (query.isBlank()) {
                             LazyColumn(
                                 modifier = Modifier.fillMaxWidth().weight(1f)
                                     .padding(horizontal = (22f * s).dp)

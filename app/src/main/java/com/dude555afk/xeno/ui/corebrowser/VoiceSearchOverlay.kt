@@ -251,7 +251,7 @@ fun VoiceSearchOverlay(
     val orbit by motion.animateFloat(
         initialValue = 0f,
         targetValue = (Math.PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing))
+        animationSpec = infiniteRepeatable(tween(4800, easing = LinearEasing))
     )
     val faceTilt by motion.animateFloat(
         initialValue = -4.5f,
@@ -309,9 +309,9 @@ fun VoiceSearchOverlay(
             val innerBase = Offset(w * 0.5056f, h * 0.9658f)
             val outerCenter = Offset(
                 lerp(source.x, outerBase.x, scale) +
-                    (8f * s).dp.toPx() * sin(2.6f * orbit),
+                    (8f * s).dp.toPx() * sin(2f * orbit),
                 lerp(source.y, outerBase.y, scale) +
-                    (6f * s).dp.toPx() * cos(5.2f * orbit) -
+                    (6f * s).dp.toPx() * cos(4f * orbit) -
                     (14f * s).dp.toPx() * rms
             )
             val innerCenter = Offset(
@@ -398,6 +398,7 @@ fun VoiceSearchOverlay(
                 .clickable {
                     if (closing) return@clickable
                     if (partialText.isNotBlank()) {
+                        recognizer?.stopListening()
                         closing = true
                         currentOnSubmit.value.invoke(resolveSearchTarget(partialText))
                     } else if (!listening) {
