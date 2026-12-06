@@ -2,6 +2,7 @@ package com.dude555afk.xeno.ui.corebrowser
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateEnterExit
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -161,30 +162,27 @@ fun SearchBottomSheet(
                 }
             }
 
-            AnimatedVisibility(
-                visible = visible,
-                modifier = Modifier.fillMaxSize(),
-                enter = slideInVertically(
-                    animationSpec = spring(stiffness = 380f, dampingRatio = 0.88f)
-                ) { it },
-                exit = slideOutVertically(tween(200)) { it }
-            ) {
-                LaunchedEffect(visible) {
-                    if (visible) {
-                        query = ""
-                        focusRequester.requestFocus()
-                        keyboard?.show()
-                    }
+            LaunchedEffect(visible) {
+                if (visible) {
+                    query = ""
+                    focusRequester.requestFocus()
+                    keyboard?.show()
                 }
+            }
 
-                DisposableEffect(Unit) {
-                    onDispose { keyboard?.hide() }
-                }
+            DisposableEffect(Unit) {
+                onDispose { keyboard?.hide() }
+            }
 
                 Surface(
                     modifier = Modifier.fillMaxSize()
                         .padding(top = (300f * s).dp)
-                        .imePadding(),
+                        .animateEnterExit(
+                            enter = slideInVertically(
+                                animationSpec = spring(stiffness = 380f, dampingRatio = 0.88f)
+                            ) { it },
+                            exit = slideOutVertically(tween(200)) { it }
+                        ),
                     color = SheetColor,
                     contentColor = Color.White,
                     shape = RoundedCornerShape(
@@ -192,7 +190,7 @@ fun SearchBottomSheet(
                         topEnd = (44f * s).dp
                     )
                 ) {
-                    Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().imePadding()) {
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .padding(
@@ -351,7 +349,6 @@ fun SearchBottomSheet(
                         }
                     }
                 }
-            }
         }
     }
 }

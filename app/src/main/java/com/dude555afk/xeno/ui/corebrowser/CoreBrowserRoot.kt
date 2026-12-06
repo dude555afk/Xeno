@@ -30,7 +30,7 @@ import com.dude555afk.xeno.core.browser.CoreTab
 import com.dude555afk.xeno.core.browser.PageSnapshot
 import com.dude555afk.xeno.core.browser.WebViewPool
 
-private enum class CoreScreen { HOME, BROWSER, SEARCH, TABS }
+private enum class CoreScreen { HOME, BROWSER, TABS }
 private data class ClosedTab(val tab: CoreTab, val index: Int)
 
 @Composable
@@ -52,6 +52,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
     var lastClosed by remember { mutableStateOf<ClosedTab?>(null) }
     var voiceVisible by remember { mutableStateOf(false) }
+    var searchVisible by remember { mutableStateOf(false) }
     var searchFromBrowser by remember { mutableStateOf(false) }
     var searchOriginTab by remember { mutableStateOf<CoreTab?>(null) }
     val snapshots by pool.snapshots.collectAsState()
@@ -82,7 +83,8 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         val tab = CoreTab(id = nextId++)
         tabs.add(tab)
         activeTabId = tab.id
-        screen = if (openSearch) CoreScreen.SEARCH else CoreScreen.HOME
+        screen = CoreScreen.HOME
+        searchVisible = openSearch
     }
 
     fun openTabSwitcher() {
@@ -166,30 +168,31 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         }
     }
 
-    BackHandler(enabled = screen != CoreScreen.HOME) {
-        when (screen) {
-            CoreScreen.SEARCH -> {
-                searchFromBrowser = false
-                searchOriginTab = null
-                screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+    BackHandler(enabled = screen != CoreScreen.HOME || searchVisible) {
+        if (searchVisible) {
+            searchVisible = false
+            searchFromBrowser = false
+            searchOriginTab = null
+        } else {
+            when (screen) {
+                CoreScreen.TABS -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+                CoreScreen.BROWSER -> if (snapshot.canGoBack) pool.goBack(activeTabId) else screen = CoreScreen.HOME
+                CoreScreen.HOME -> Unit
             }
-            CoreScreen.TABS -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-            CoreScreen.BROWSER -> if (snapshot.canGoBack) pool.goBack(activeTabId) else screen = CoreScreen.HOME
-            CoreScreen.HOME -> Unit
         }
     }
 
     fun openSearchFromHome() {
         searchFromBrowser = false
         searchOriginTab = null
-        screen = CoreScreen.SEARCH
+        searchVisible = true
     }
 
     fun openSearchFromBrowser() {
         pool.captureSnapshot(activeTabId.toString())
         searchFromBrowser = true
         searchOriginTab = activeTab
-        screen = CoreScreen.SEARCH
+        searchVisible = true
     }
 
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
@@ -219,36 +222,6 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                 if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
             }
         )
-        CoreScreen.SEARCH -> {
-            if (activeTab?.url.isNullOrBlank()) {
-                HomeScreen(
-                    s = s,
-                    hasTabs = tabs.isNotEmpty(),
-                    onOpenTabs = ::openTabSwitcher,
-                    onNewSearch = ::openSearchFromHome,
-                    onVoiceSearch = { voiceVisible = true },
-                    onSettings = {
-                        Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
-                    }
-                )
-            } else {
-                BrowserScreen(
-                    pool = pool,
-                    tabId = activeTabId,
-                    snapshot = snapshot,
-                    s = s,
-                    onOpenTabs = ::openTabSwitcher,
-                    onNewSearch = ::openSearchFromBrowser,
-                    onVoiceSearch = { voiceVisible = true },
-                    isPinned = activeTab?.pinned ?: false,
-                    onSwipeTab = ::selectAdjacentTab,
-            onTogglePin = { pinned ->
-                        val index = tabs.indexOfFirst { it.id == activeTabId }
-                        if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
-                    }
-                )
-            }
-        }
         CoreScreen.TABS -> TabSwitcherScreen(
             tabs = tabs.toList(),
             snapshots = tabSnapshots,
@@ -267,6 +240,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                 tabs.clear()
                 activeTabId = 0L
                 lastClosed = null
+                searchVisible = false
                 searchFromBrowser = false
                 searchOriginTab = null
                 screen = CoreScreen.HOME
@@ -277,25 +251,27 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         )
     }
     SearchBottomSheet(
-        visible = screen == CoreScreen.SEARCH,
+        visible = searchVisible,
         s = s,
         peekingTab = searchOriginTab,
         peekingSnapshot = searchOriginTab?.let { tabSnapshots[it.id.toString()] },
         recentTabs = tabs.filter { it.id != searchOriginTab?.id },
         onDismiss = {
+            searchVisible = false
             searchFromBrowser = false
             searchOriginTab = null
-            screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
         },
         onVoiceSearch = { voiceVisible = true },
         onSelectRecent = { tab ->
             if (tab.url.isNotBlank() && !pool.contains(tab.id)) pool.navigate(tab.id, tab.url)
             activeTabId = tab.id
+            searchVisible = false
             searchFromBrowser = false
             searchOriginTab = null
             screen = if (tab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
         },
         onSubmit = { target ->
+            searchVisible = false
             if (searchFromBrowser) newTab(openSearch = false)
             searchFromBrowser = false
             searchOriginTab = null
@@ -308,6 +284,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onDismiss = { voiceVisible = false },
             onSubmit = { spokenTarget ->
                 voiceVisible = false
+                searchVisible = false
                 if (searchFromBrowser) newTab(openSearch = false)
                 searchFromBrowser = false
                 searchOriginTab = null

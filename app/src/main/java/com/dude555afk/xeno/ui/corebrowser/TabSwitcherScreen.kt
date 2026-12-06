@@ -146,8 +146,10 @@ fun TabSwitcherScreen(
             val tab = tabs.getOrNull(page)
             if (tab != null) {
                 Box(
-                    modifier = Modifier.fillMaxSize()
-                        .zIndex(if (activeGestureTabId == tab.id) 10f else 0f)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(if (activeGestureTabId == tab.id) 10f else 0f),
+                    contentAlignment = Alignment.Center
                 ) {
                 TabPreviewCard(
                     tab = tab,
