@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dude555afk.xeno.core.browser.CoreTab
+import kotlinx.coroutines.delay
 
 private val SheetColor = Color(0xFF2D2E32)
 private val SearchPillColor = Color(0xFF4F5052)
@@ -88,8 +90,8 @@ fun SearchBottomSheet(
     AnimatedVisibility(
         visible = visible,
         modifier = Modifier.fillMaxSize(),
-        enter = fadeIn(tween(150)),
-        exit = fadeOut(tween(200))
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(180))
     ) {
         Box(Modifier.fillMaxSize()) {
             Box(
@@ -164,6 +166,7 @@ fun SearchBottomSheet(
             LaunchedEffect(visible) {
                 if (visible) {
                     query = ""
+                    delay(80)
                     focusRequester.requestFocus()
                     keyboard?.show()
                 }
@@ -178,7 +181,7 @@ fun SearchBottomSheet(
                         .padding(top = (300f * s).dp)
                         .animateEnterExit(
                             enter = slideInVertically(
-                                animationSpec = spring(stiffness = 380f, dampingRatio = 0.88f)
+                                animationSpec = tween(260, easing = FastOutSlowInEasing)
                             ) { it },
                             exit = slideOutVertically(tween(200)) { it }
                         ),

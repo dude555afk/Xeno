@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -115,14 +114,8 @@ fun TabSwitcherScreen(
     AnimatedVisibility(
         visible = visible,
         modifier = Modifier.fillMaxSize(),
-        enter = fadeIn() + scaleIn(
-            initialScale = 0.6364f,
-            animationSpec = spring(stiffness = 350f, dampingRatio = 0.80f)
-        ),
-        exit = fadeOut() + scaleOut(
-            targetScale = 0.6364f,
-            animationSpec = spring(stiffness = 350f, dampingRatio = 0.80f)
-        )
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(160))
     ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewportWidth = maxWidth
@@ -133,6 +126,11 @@ fun TabSwitcherScreen(
 
         // Layer 2: give the expanding card the full viewport so its vertical
         // scale is not clipped by the header or dock layout bounds.
+        AnimatedVisibility(
+            visible = visible,
+            enter = scaleIn(initialScale = 0.78f) + fadeIn(),
+            exit = fadeOut()
+        ) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = (activeGestureTabId == null),
@@ -165,6 +163,7 @@ fun TabSwitcherScreen(
                 )
                 }
             }
+        }
         }
 
         // Layer 3: controls stay above the pager and fade as a card opens.
