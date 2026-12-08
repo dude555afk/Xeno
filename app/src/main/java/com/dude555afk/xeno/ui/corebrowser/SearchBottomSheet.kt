@@ -2,14 +2,14 @@ package com.dude555afk.xeno.ui.corebrowser
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,12 +19,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -59,12 +59,14 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dude555afk.xeno.core.browser.CoreTab
+import kotlinx.coroutines.delay
 
 private val SheetColor = Color(0xFF2D2E32)
 private val SearchPillColor = Color(0xFF4F5052)
@@ -87,21 +89,38 @@ fun SearchBottomSheet(
     val backdropInteractionSource = remember { MutableInteractionSource() }
     val filteredRecentTabs = recentTabs.filter { it.url.isNotBlank() }.reversed()
 
+    LaunchedEffect(visible) {
+        if (visible) {
+            query = ""
+            delay(40)
+            focusRequester.requestFocus()
+            keyboard?.show()
+        } else {
+            keyboard?.hide()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { keyboard?.hide() }
+    }
+
     AnimatedVisibility(
         visible = visible,
         modifier = Modifier.fillMaxSize(),
         enter = fadeIn(tween(200)),
-        exit = fadeOut(tween(180))
+        exit = fadeOut(tween(200))
     ) {
         Box(Modifier.fillMaxSize()) {
             Box(
-                Modifier.fillMaxSize().clickable(
-                    interactionSource = backdropInteractionSource,
-                    indication = null
-                ) {
-                    keyboard?.hide()
-                    onDismiss()
-                }
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = backdropInteractionSource,
+                        indication = null
+                    ) {
+                        keyboard?.hide()
+                        onDismiss()
+                    }
             ) {
                 AmbientMeshBackdrop(Modifier.fillMaxSize())
 
@@ -110,25 +129,43 @@ fun SearchBottomSheet(
                         .getOrNull()?.removePrefix("www.")
                         ?.takeIf { it.isNotBlank() } ?: "New tab"
 
-                    Text(
-                        text = domain,
-                        color = Color.White.copy(alpha = 0.82f),
-                        fontSize = (17f * s).sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                            .padding(top = (174f * s).dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = (128f * s).dp)
                             .width((294f * s).dp)
-                    )
+                    ) {
+                        Icon(
+                            Icons.Rounded.Language,
+                            contentDescription = null,
+                            tint = Color(0xFF998795),
+                            modifier = Modifier
+                                .width((20f * s).dp)
+                                .height((20f * s).dp)
+                        )
+                        Text(
+                            text = domain,
+                            color = Color(0xFF998795),
+                            fontSize = (17f * s).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = (8f * s).dp)
+                        )
+                    }
 
                     Surface(
-                        modifier = Modifier.align(Alignment.TopCenter)
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
                             .padding(top = (225f * s).dp)
                             .width((294f * s).dp)
                             .height((554f * s).dp)
                             .animateEnterExit(
                                 enter = scaleIn(
-                                    initialScale = 1.3f,
+                                    initialScale = 1.25f,
                                     animationSpec = spring(stiffness = 360f, dampingRatio = 0.88f)
                                 ),
                                 exit = fadeOut(tween(150))
@@ -170,193 +207,190 @@ fun SearchBottomSheet(
                 }
             }
 
-            LaunchedEffect(visible) {
-                if (visible) {
-                    query = ""
-                    focusRequester.requestFocus()
-                    keyboard?.show()
-                }
-            }
-
-            DisposableEffect(Unit) {
-                onDispose { keyboard?.hide() }
-            }
-
-                Surface(
-                    modifier = Modifier.fillMaxSize()
-                        .padding(top = (300f * s).dp)
-                        .animateEnterExit(
-                            enter = slideInVertically(
-                                animationSpec = spring(stiffness = 380f, dampingRatio = 0.88f)
-                            ) { it },
-                            exit = slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it }
-                        ),
-                    color = SheetColor,
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(
-                        topStart = (44f * s).dp,
-                        topEnd = (44f * s).dp
-                    )
-                ) {
-                    Column(Modifier.fillMaxSize().imePadding()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(
-                                    start = (22f * s).dp,
-                                    end = (22f * s).dp,
-                                    top = (22f * s).dp
-                                )
-                                .height((68f * s).dp)
-                                .background(
-                                    SearchPillColor,
-                                    RoundedCornerShape((34f * s).dp)
-                                )
-                                .padding(horizontal = (18f * s).dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy((8f * s).dp)
-                        ) {
-                            BasicTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    color = Color.White,
-                                    fontSize = (17f * s).sp
-                                ),
-                                cursorBrush = SolidColor(Color(0xFF4E66F8)),
-                                keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.None,
-                                    imeAction = ImeAction.Search
-                                ),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        val value = query.trim()
-                                        if (value.isNotEmpty()) {
-                                            keyboard?.hide()
-                                            onSubmit(resolveSearchTarget(value))
-                                        }
-                                    }
-                                ),
-                                decorationBox = { innerTextField ->
-                                    Box {
-                                        if (query.isEmpty()) {
-                                            Text(
-                                                "Search...",
-                                                color = Color.White.copy(alpha = 0.62f),
-                                                fontSize = (17f * s).sp,
-                                                modifier = Modifier.padding(start = (6f * s).dp)
-                                            )
-                                        }
-                                        innerTextField()
-                                    }
-                                }
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = (300f * s).dp)
+                    .animateEnterExit(
+                        enter = slideInVertically(
+                            animationSpec = tween(240, easing = FastOutSlowInEasing)
+                        ) { it },
+                        exit = slideOutVertically(
+                            animationSpec = tween(200, easing = FastOutSlowInEasing)
+                        ) { it }
+                    ),
+                color = SheetColor,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(
+                    topStart = (44f * s).dp,
+                    topEnd = (44f * s).dp
+                )
+            ) {
+                Column(Modifier.fillMaxSize().imePadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = (22f * s).dp,
+                                end = (22f * s).dp,
+                                top = (22f * s).dp
                             )
-
-                            if (query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }) {
-                                    Icon(
-                                        Icons.Rounded.Close,
-                                        contentDescription = "Clear",
-                                        tint = Color.White
-                                    )
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = {
+                            .height((68f * s).dp)
+                            .background(
+                                SearchPillColor,
+                                RoundedCornerShape((34f * s).dp)
+                            )
+                            .padding(horizontal = (18f * s).dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy((8f * s).dp)
+                    ) {
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = (17f * s).sp
+                            ),
+                            cursorBrush = SolidColor(Color(0xFF4E66F8)),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.None,
+                                imeAction = ImeAction.Search
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    val value = query.trim()
+                                    if (value.isNotEmpty()) {
                                         keyboard?.hide()
-                                        onVoiceSearch()
+                                        onSubmit(resolveSearchTarget(value))
                                     }
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Mic,
-                                        contentDescription = "Voice search",
-                                        tint = Color.White
-                                    )
                                 }
-                            }
-                        }
-
-                        if (query.isBlank() && filteredRecentTabs.isEmpty()) {
-                            Text(
-                                "Your recent pages will appear here",
-                                color = Color.White.copy(alpha = 0.45f),
-                                fontSize = (14f * s).sp,
-                                modifier = Modifier.padding(
-                                    horizontal = (28f * s).dp,
-                                    vertical = (24f * s).dp
-                                )
-                            )
-                        } else if (query.isBlank()) {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().weight(1f)
-                                    .padding(horizontal = (22f * s).dp)
-                            ) {
-                                items(filteredRecentTabs, key = { it.id }) { tab ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth()
-                                            .height((68f * s).dp)
-                                            .clickable {
-                                                keyboard?.hide()
-                                                onSelectRecent(tab)
-                                            }
-                                            .padding(horizontal = (8f * s).dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.width((42f * s).dp)
-                                                .height((42f * s).dp)
-                                                .background(
-                                                    Color(0xFF414247),
-                                                    CircleShape
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                Icons.Rounded.Language,
-                                                contentDescription = null,
-                                                tint = Color.White.copy(alpha = 0.84f)
-                                            )
-                                        }
+                            ),
+                            decorationBox = { innerTextField ->
+                                Box {
+                                    if (query.isEmpty()) {
                                         Text(
-                                            text = tab.title.ifBlank { "New tab" },
-                                            color = Color.White,
-                                            fontSize = (16f * s).sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(start = (14f * s).dp)
+                                            "Search...",
+                                            color = Color.White.copy(alpha = 0.62f),
+                                            fontSize = (17f * s).sp,
+                                            modifier = Modifier.padding(start = (6f * s).dp)
                                         )
                                     }
+                                    innerTextField()
                                 }
                             }
+                        )
+
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear",
+                                    tint = Color.White
+                                )
+                            }
                         } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth()
-                                    .height((68f * s).dp)
-                                    .clickable {
-                                        keyboard?.hide()
-                                        onSubmit(resolveSearchTarget(query))
-                                    }
-                                    .padding(horizontal = (30f * s).dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            IconButton(
+                                onClick = {
+                                    keyboard?.hide()
+                                    onVoiceSearch()
+                                }
                             ) {
                                 Icon(
-                                    Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.82f)
-                                )
-                                Text(
-                                    text = query,
-                                    color = Color.White,
-                                    fontSize = (16f * s).sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = (16f * s).dp)
+                                    Icons.Rounded.Mic,
+                                    contentDescription = "Voice search",
+                                    tint = Color.White
                                 )
                             }
                         }
                     }
+
+                    if (query.isBlank() && filteredRecentTabs.isEmpty()) {
+                        Text(
+                            "Your recent pages will appear here",
+                            color = Color.White.copy(alpha = 0.45f),
+                            fontSize = (14f * s).sp,
+                            modifier = Modifier.padding(
+                                horizontal = (28f * s).dp,
+                                vertical = (24f * s).dp
+                            )
+                        )
+                    } else if (query.isBlank()) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(horizontal = (22f * s).dp)
+                        ) {
+                            items(filteredRecentTabs, key = { it.id }) { tab ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height((68f * s).dp)
+                                        .clickable {
+                                            keyboard?.hide()
+                                            onSelectRecent(tab)
+                                        }
+                                        .padding(horizontal = (8f * s).dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width((42f * s).dp)
+                                            .height((42f * s).dp)
+                                            .background(
+                                                Color(0xFF414247),
+                                                CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Language,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.84f)
+                                        )
+                                    }
+                                    Text(
+                                        text = tab.title.ifBlank { "New tab" },
+                                        color = Color.White,
+                                        fontSize = (16f * s).sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = (14f * s).dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((68f * s).dp)
+                                .clickable {
+                                    keyboard?.hide()
+                                    onSubmit(resolveSearchTarget(query))
+                                }
+                                .padding(horizontal = (30f * s).dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.82f)
+                            )
+                            Text(
+                                text = query,
+                                color = Color.White,
+                                fontSize = (16f * s).sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = (16f * s).dp)
+                            )
+                        }
+                    }
                 }
+            }
         }
     }
 }

@@ -1,36 +1,40 @@
 package com.dude555afk.xeno.ui.corebrowser
 
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.dude555afk.xeno.core.browser.CoreTab
 import com.dude555afk.xeno.core.browser.PageSnapshot
 import com.dude555afk.xeno.core.browser.WebViewPool
+import kotlinx.coroutines.launch
 
 private enum class CoreScreen { HOME, BROWSER, TABS }
 private data class ClosedTab(val tab: CoreTab, val index: Int)
@@ -44,19 +48,19 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     SideEffect { pool.updateActivityContext(context) }
-    val tabs = remember {
-        mutableStateListOf(CoreTab(id = 1L))
-    }
-    var nextId by remember { mutableLongStateOf(2L) }
-    var activeTabId by remember { mutableLongStateOf(1L) }
+
+    val tabs = remember { mutableStateListOf<CoreTab>() }
+    var nextId by remember { mutableLongStateOf(1L) }
+    var activeTabId by remember { mutableLongStateOf(0L) }
     var screen by remember {
         mutableStateOf(if (initialUrl.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER)
     }
     var lastClosed by remember { mutableStateOf<ClosedTab?>(null) }
     var voiceVisible by remember { mutableStateOf(false) }
     var searchVisible by remember { mutableStateOf(false) }
-    var searchFromBrowser by remember { mutableStateOf(false) }
+    var searchCreatesNewTab by remember { mutableStateOf(false) }
     var searchOriginTab by remember { mutableStateOf<CoreTab?>(null) }
+
     val snapshots by pool.snapshots.collectAsState()
     val tabSnapshots by pool.tabSnapshots.collectAsState()
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
@@ -78,15 +82,6 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
 
     DisposableEffect(Unit) {
         onDispose { pool.destroyAll() }
-    }
-
-    fun newTab(openSearch: Boolean) {
-        pool.captureSnapshot(activeTabId.toString())
-        val tab = CoreTab(id = nextId++)
-        tabs.add(tab)
-        activeTabId = tab.id
-        screen = CoreScreen.HOME
-        searchVisible = openSearch
     }
 
     fun openTabSwitcher() {
@@ -112,52 +107,49 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             tabs.add(closed.index.coerceIn(0, tabs.size), closed.tab)
             if (closed.tab.url.isNotBlank()) pool.navigate(closed.tab.id, closed.tab.url)
             activeTabId = closed.tab.id
-            screen = CoreScreen.TABS
+            screen = if (closed.tab.url.isBlank()) CoreScreen.HOME else CoreScreen.TABS
         }
         lastClosed = null
     }
-
 
     fun closeTab(tab: CoreTab) {
         val index = tabs.indexOfFirst { it.id == tab.id }
         if (index < 0) return
         lastClosed = ClosedTab(tab, index)
         pool.destroy(tab.id)
-        if (tabs.size == 1) {
-            tabs.clear()
+        tabs.removeAt(index)
+        if (tabs.isEmpty()) {
             activeTabId = 0L
             screen = CoreScreen.HOME
+            scope.launch {
+                val result = snackbarHostState.showSnackbar(
+                    message = "Tab closed",
+                    actionLabel = "Undo",
+                    withDismissAction = true
+                )
+                if (result == SnackbarResult.ActionPerformed) undoClose()
+            }
         } else {
-            tabs.removeAt(index)
             if (activeTabId == tab.id) {
-                val replacement = tabs[index.coerceAtMost(tabs.lastIndex)]
-                activeTabId = replacement.id
+                activeTabId = tabs[index.coerceAtMost(tabs.lastIndex)].id
             }
             screen = CoreScreen.TABS
         }
-        scope.launch {
-            val result = snackbarHostState.showSnackbar(
-                message = "Tab closed",
-                actionLabel = "Undo",
-                withDismissAction = true
-            )
-            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) undoClose()
-        }
     }
 
-    fun submitSearch(target: String) {
+    fun submitSearch(target: String, forceNewTab: Boolean) {
         if (target.isBlank()) return
-        if (tabs.isEmpty()) {
+        if (forceNewTab || tabs.isEmpty() || activeTabId == 0L) {
             val tab = CoreTab(id = nextId++)
             tabs.add(tab)
             activeTabId = tab.id
         }
         val currentIndex = tabs.indexOfFirst { it.id == activeTabId }
         if (currentIndex >= 0) {
-            val uri = android.net.Uri.parse(target)
+            val uri = Uri.parse(target)
             tabs[currentIndex] = tabs[currentIndex].copy(
                 url = target,
-                title = uri.host?.removePrefix("www.") ?: "Loading…"
+                title = uri.host?.removePrefix("www.") ?: "Loading..."
             )
         }
         pool.navigate(activeTabId, target)
@@ -166,155 +158,178 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
 
     LaunchedEffect(initialUrl) {
         if (!initialUrl.isNullOrBlank()) {
-            submitSearch(resolveSearchTarget(initialUrl))
+            submitSearch(resolveSearchTarget(initialUrl), forceNewTab = true)
         }
     }
 
     BackHandler(enabled = screen != CoreScreen.HOME || searchVisible) {
         if (searchVisible) {
             searchVisible = false
-            searchFromBrowser = false
+            searchCreatesNewTab = false
             searchOriginTab = null
         } else {
             when (screen) {
-                CoreScreen.TABS -> screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-                CoreScreen.BROWSER -> if (snapshot.canGoBack) pool.goBack(activeTabId) else screen = CoreScreen.HOME
+                CoreScreen.TABS -> {
+                    screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+                }
+                CoreScreen.BROWSER -> {
+                    if (snapshot.canGoBack) pool.goBack(activeTabId) else screen = CoreScreen.HOME
+                }
                 CoreScreen.HOME -> Unit
             }
         }
     }
 
     fun openSearchFromHome() {
-        searchFromBrowser = false
+        searchCreatesNewTab = true
         searchOriginTab = null
         searchVisible = true
     }
 
     fun openSearchFromBrowser() {
         pool.captureSnapshot(activeTabId.toString())
-        searchFromBrowser = true
+        searchCreatesNewTab = true
         searchOriginTab = activeTab
         searchVisible = true
     }
 
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-    Crossfade(
-        targetState = if (tabs.isEmpty() || screen == CoreScreen.HOME) "home" else "browser",
-        animationSpec = tween(220),
-        label = "core-base-screen"
-    ) { baseScreen ->
-        if (baseScreen == "home") {
-            HomeScreen(
-                s = s,
-                hasTabs = tabs.isNotEmpty(),
-                onOpenTabs = ::openTabSwitcher,
-                onNewSearch = ::openSearchFromHome,
-                onVoiceSearch = { voiceVisible = true },
-                onSettings = {
-                    Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
-                }
-            )
-        } else {
-            BrowserScreen(
-                pool = pool,
-                tabId = activeTabId,
-                snapshot = snapshot,
-                s = s,
-                onOpenTabs = ::openTabSwitcher,
-                onNewSearch = ::openSearchFromBrowser,
-                onVoiceSearch = { voiceVisible = true },
-                isPinned = activeTab?.pinned ?: false,
-                onSwipeTab = ::selectAdjacentTab,
-                onTogglePin = { pinned ->
-                    val index = tabs.indexOfFirst { it.id == activeTabId }
-                    if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
-                }
-            )
-        }
+    fun openSearchFromTabs() {
+        searchCreatesNewTab = true
+        searchOriginTab = null
+        searchVisible = true
     }
-    TabSwitcherScreen(
-        visible = screen == CoreScreen.TABS,
-        tabs = tabs.toList(),
-        snapshots = tabSnapshots,
-        activeTabId = activeTabId,
-        s = s,
-        onSelect = { selected ->
-            if (selected.url.isNotBlank() && !pool.contains(selected.id)) pool.navigate(selected.id, selected.url)
-            activeTabId = selected.id
-            screen = if (selected.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-        },
-        onClose = ::closeTab,
-        onUndoClose = ::undoClose,
-        onNewSearch = { newTab(openSearch = true) },
-        onClearAllTabs = {
-            tabs.toList().forEach { pool.destroy(it.id) }
-            tabs.clear()
-            activeTabId = 0L
-            lastClosed = null
-            searchVisible = false
-            searchFromBrowser = false
-            searchOriginTab = null
-            screen = CoreScreen.HOME
-        },
-        onDismiss = {
-            screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+
+    Box(Modifier.fillMaxSize()) {
+        Crossfade(
+            targetState = if (tabs.isEmpty() || screen == CoreScreen.HOME) "home" else "browser",
+            animationSpec = tween(220),
+            label = "core-base-screen"
+        ) { baseScreen ->
+            if (baseScreen == "home") {
+                HomeScreen(
+                    s = s,
+                    hasTabs = tabs.isNotEmpty(),
+                    onOpenTabs = ::openTabSwitcher,
+                    onNewSearch = ::openSearchFromHome,
+                    onVoiceSearch = { voiceVisible = true },
+                    onSettings = {
+                        Toast.makeText(
+                            context,
+                            "Core browser settings are not part of Layer 1.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+            } else {
+                BrowserScreen(
+                    pool = pool,
+                    tabId = activeTabId,
+                    snapshot = snapshot,
+                    s = s,
+                    onOpenTabs = ::openTabSwitcher,
+                    onNewSearch = ::openSearchFromBrowser,
+                    onVoiceSearch = { voiceVisible = true },
+                    isPinned = activeTab?.pinned ?: false,
+                    onSwipeTab = ::selectAdjacentTab,
+                    onTogglePin = { pinned ->
+                        val index = tabs.indexOfFirst { it.id == activeTabId }
+                        if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
+                    }
+                )
+            }
         }
-    )
-    SearchBottomSheet(
-        visible = searchVisible,
-        s = s,
-        peekingTab = searchOriginTab,
-        peekingSnapshot = searchOriginTab?.let { tabSnapshots[it.id.toString()] },
-        recentTabs = tabs.filter { it.id != searchOriginTab?.id },
-        onDismiss = {
-            searchVisible = false
-            searchFromBrowser = false
-            searchOriginTab = null
-        },
-        onVoiceSearch = { voiceVisible = true },
-        onSelectRecent = { tab ->
-            if (tab.url.isNotBlank() && !pool.contains(tab.id)) pool.navigate(tab.id, tab.url)
-            activeTabId = tab.id
-            searchVisible = false
-            searchFromBrowser = false
-            searchOriginTab = null
-            screen = if (tab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-        },
-        onSubmit = { target ->
-            searchVisible = false
-            if (searchFromBrowser) newTab(openSearch = false)
-            searchFromBrowser = false
-            searchOriginTab = null
-            submitSearch(target)
-        }
-    )
-    if (voiceVisible) {
-        VoiceSearchOverlay(
+
+        TabSwitcherScreen(
+            visible = screen == CoreScreen.TABS,
+            tabs = tabs.toList(),
+            snapshots = tabSnapshots,
+            activeTabId = activeTabId,
             s = s,
-            onDismiss = { voiceVisible = false },
-            onSubmit = { spokenTarget ->
-                voiceVisible = false
+            onSelect = { selected ->
+                if (selected.url.isNotBlank() && !pool.contains(selected.id)) {
+                    pool.navigate(selected.id, selected.url)
+                }
+                activeTabId = selected.id
+                screen = if (selected.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            },
+            onClose = ::closeTab,
+            onUndoClose = ::undoClose,
+            onNewSearch = ::openSearchFromTabs,
+            onClearAllTabs = {
+                tabs.toList().forEach { pool.destroy(it.id) }
+                tabs.clear()
+                activeTabId = 0L
+                lastClosed = null
                 searchVisible = false
-                if (searchFromBrowser) newTab(openSearch = false)
-                searchFromBrowser = false
+                searchCreatesNewTab = false
                 searchOriginTab = null
-                submitSearch(spokenTarget)
+                screen = CoreScreen.HOME
+            },
+            onDismiss = {
+                screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
             }
         )
-    }
-    SnackbarHost(
-        hostState = snackbarHostState,
-        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
-            .padding(bottom = (92f * s).dp)
-    ) { data ->
-        Snackbar(
-            snackbarData = data,
-            containerColor = Color(0xFF2D2E32),
-            contentColor = Color.White,
-            actionColor = Color(0xFF5988FC),
-            dismissActionContentColor = Color.White,
-            shape = RoundedCornerShape((16f * s).dp)
+
+        SearchBottomSheet(
+            visible = searchVisible,
+            s = s,
+            peekingTab = searchOriginTab,
+            peekingSnapshot = searchOriginTab?.let { tabSnapshots[it.id.toString()] },
+            recentTabs = tabs.filter { it.id != searchOriginTab?.id },
+            onDismiss = {
+                searchVisible = false
+                searchCreatesNewTab = false
+                searchOriginTab = null
+            },
+            onVoiceSearch = { voiceVisible = true },
+            onSelectRecent = { tab ->
+                if (tab.url.isNotBlank() && !pool.contains(tab.id)) {
+                    pool.navigate(tab.id, tab.url)
+                }
+                activeTabId = tab.id
+                searchVisible = false
+                searchCreatesNewTab = false
+                searchOriginTab = null
+                screen = if (tab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            },
+            onSubmit = { target ->
+                val createNew = searchCreatesNewTab
+                searchVisible = false
+                searchCreatesNewTab = false
+                searchOriginTab = null
+                submitSearch(target, forceNewTab = createNew)
+            }
         )
-    }
+
+        if (voiceVisible) {
+            VoiceSearchOverlay(
+                s = s,
+                onDismiss = { voiceVisible = false },
+                onSubmit = { spokenTarget ->
+                    val createNew = searchCreatesNewTab || tabs.isEmpty() || screen == CoreScreen.HOME
+                    voiceVisible = false
+                    searchVisible = false
+                    searchCreatesNewTab = false
+                    searchOriginTab = null
+                    submitSearch(spokenTarget, forceNewTab = createNew)
+                }
+            )
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = (92f * s).dp)
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = Color(0xFF2D2E32),
+                contentColor = Color.White,
+                actionColor = Color(0xFF5988FC),
+                dismissActionContentColor = Color.White,
+                shape = RoundedCornerShape((16f * s).dp)
+            )
+        }
     }
 }
