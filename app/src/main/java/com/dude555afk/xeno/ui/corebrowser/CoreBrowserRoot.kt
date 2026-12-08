@@ -1,6 +1,8 @@
 package com.dude555afk.xeno.ui.corebrowser
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -196,60 +198,68 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
 
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-    when (screen) {
-        CoreScreen.HOME -> HomeScreen(
-            s = s,
-            hasTabs = tabs.isNotEmpty(),
-            onOpenTabs = ::openTabSwitcher,
-            onNewSearch = ::openSearchFromHome,
-            onVoiceSearch = { voiceVisible = true },
-            onSettings = {
-                Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
-            }
-        )
-        CoreScreen.BROWSER -> BrowserScreen(
-            pool = pool,
-            tabId = activeTabId,
-            snapshot = snapshot,
-            s = s,
-            onOpenTabs = ::openTabSwitcher,
-            onNewSearch = ::openSearchFromBrowser,
-            onVoiceSearch = { voiceVisible = true },
-            isPinned = activeTab?.pinned ?: false,
-            onSwipeTab = ::selectAdjacentTab,
-            onTogglePin = { pinned ->
-                val index = tabs.indexOfFirst { it.id == activeTabId }
-                if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
-            }
-        )
-        CoreScreen.TABS -> TabSwitcherScreen(
-            tabs = tabs.toList(),
-            snapshots = tabSnapshots,
-            activeTabId = activeTabId,
-            s = s,
-            onSelect = { selected ->
-                if (selected.url.isNotBlank() && !pool.contains(selected.id)) pool.navigate(selected.id, selected.url)
-                activeTabId = selected.id
-                screen = if (selected.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-            },
-            onClose = ::closeTab,
-            onUndoClose = ::undoClose,
-            onNewSearch = { newTab(openSearch = true) },
-            onClearAllTabs = {
-                tabs.toList().forEach { pool.destroy(it.id) }
-                tabs.clear()
-                activeTabId = 0L
-                lastClosed = null
-                searchVisible = false
-                searchFromBrowser = false
-                searchOriginTab = null
-                screen = CoreScreen.HOME
-            },
-            onDismiss = {
-                screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
-            }
-        )
+    Crossfade(
+        targetState = if (tabs.isEmpty() || screen == CoreScreen.HOME) "home" else "browser",
+        animationSpec = tween(220),
+        label = "core-base-screen"
+    ) { baseScreen ->
+        if (baseScreen == "home") {
+            HomeScreen(
+                s = s,
+                hasTabs = tabs.isNotEmpty(),
+                onOpenTabs = ::openTabSwitcher,
+                onNewSearch = ::openSearchFromHome,
+                onVoiceSearch = { voiceVisible = true },
+                onSettings = {
+                    Toast.makeText(context, "Core browser settings are not part of Layer 1.", Toast.LENGTH_SHORT).show()
+                }
+            )
+        } else {
+            BrowserScreen(
+                pool = pool,
+                tabId = activeTabId,
+                snapshot = snapshot,
+                s = s,
+                onOpenTabs = ::openTabSwitcher,
+                onNewSearch = ::openSearchFromBrowser,
+                onVoiceSearch = { voiceVisible = true },
+                isPinned = activeTab?.pinned ?: false,
+                onSwipeTab = ::selectAdjacentTab,
+                onTogglePin = { pinned ->
+                    val index = tabs.indexOfFirst { it.id == activeTabId }
+                    if (index >= 0) tabs[index] = tabs[index].copy(pinned = pinned)
+                }
+            )
+        }
     }
+    TabSwitcherScreen(
+        visible = screen == CoreScreen.TABS,
+        tabs = tabs.toList(),
+        snapshots = tabSnapshots,
+        activeTabId = activeTabId,
+        s = s,
+        onSelect = { selected ->
+            if (selected.url.isNotBlank() && !pool.contains(selected.id)) pool.navigate(selected.id, selected.url)
+            activeTabId = selected.id
+            screen = if (selected.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+        },
+        onClose = ::closeTab,
+        onUndoClose = ::undoClose,
+        onNewSearch = { newTab(openSearch = true) },
+        onClearAllTabs = {
+            tabs.toList().forEach { pool.destroy(it.id) }
+            tabs.clear()
+            activeTabId = 0L
+            lastClosed = null
+            searchVisible = false
+            searchFromBrowser = false
+            searchOriginTab = null
+            screen = CoreScreen.HOME
+        },
+        onDismiss = {
+            screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+        }
+    )
     SearchBottomSheet(
         visible = searchVisible,
         s = s,

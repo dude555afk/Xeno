@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -64,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dude555afk.xeno.core.browser.CoreTab
-import kotlinx.coroutines.delay
 
 private val SheetColor = Color(0xFF2D2E32)
 private val SearchPillColor = Color(0xFF4F5052)
@@ -90,7 +90,7 @@ fun SearchBottomSheet(
     AnimatedVisibility(
         visible = visible,
         modifier = Modifier.fillMaxSize(),
-        enter = fadeIn(tween(180)),
+        enter = fadeIn(tween(200)),
         exit = fadeOut(tween(180))
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -125,7 +125,14 @@ fun SearchBottomSheet(
                         modifier = Modifier.align(Alignment.TopCenter)
                             .padding(top = (225f * s).dp)
                             .width((294f * s).dp)
-                            .height((554f * s).dp),
+                            .height((554f * s).dp)
+                            .animateEnterExit(
+                                enter = scaleIn(
+                                    initialScale = 1.3f,
+                                    animationSpec = spring(stiffness = 360f, dampingRatio = 0.88f)
+                                ),
+                                exit = fadeOut(tween(150))
+                            ),
                         shape = RoundedCornerShape((15f * s).dp),
                         color = Color(0xFF202126),
                         border = BorderStroke(1.5.dp, Color(0xFF3E3F43))
@@ -166,7 +173,6 @@ fun SearchBottomSheet(
             LaunchedEffect(visible) {
                 if (visible) {
                     query = ""
-                    delay(80)
                     focusRequester.requestFocus()
                     keyboard?.show()
                 }
@@ -181,9 +187,9 @@ fun SearchBottomSheet(
                         .padding(top = (300f * s).dp)
                         .animateEnterExit(
                             enter = slideInVertically(
-                                animationSpec = tween(260, easing = FastOutSlowInEasing)
+                                animationSpec = spring(stiffness = 380f, dampingRatio = 0.88f)
                             ) { it },
-                            exit = slideOutVertically(tween(200)) { it }
+                            exit = slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it }
                         ),
                     color = SheetColor,
                     contentColor = Color.White,

@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -70,6 +71,7 @@ private val TabHeaderTint = Color(0xFF998795)
 
 @Composable
 fun TabSwitcherScreen(
+    visible: Boolean,
     tabs: List<CoreTab>,
     snapshots: Map<String, ImageBitmap>,
     activeTabId: Long,
@@ -88,31 +90,29 @@ fun TabSwitcherScreen(
     )
     val scope = rememberCoroutineScope()
     val headerTab = tabs.getOrNull(pagerState.currentPage)
-    var visible by remember { mutableStateOf(false) }
     var isExiting by remember { mutableStateOf(false) }
     var hasClosedTab by remember { mutableStateOf(false) }
     var expandProgress by remember { mutableFloatStateOf(0f) }
     var activeGestureTabId by remember { mutableStateOf<Long?>(null) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { visible = true }
+    androidx.compose.runtime.LaunchedEffect(visible) { if (visible) isExiting = false }
 
     fun exitThen(action: () -> Unit) {
         if (isExiting) return
         isExiting = true
         scope.launch {
-            visible = false
             delay(190)
             action()
         }
     }
 
-    BackHandler(enabled = true) { exitThen(onDismiss) }
+    BackHandler(enabled = visible && !isExiting) { exitThen(onDismiss) }
 
     fun closeWithUndo(tab: CoreTab) {
         onClose(tab)
     }
 
     AnimatedVisibility(
-        visible = visible,
+        visible = visible && !isExiting,
         modifier = Modifier.fillMaxSize(),
         enter = fadeIn(tween(180)),
         exit = fadeOut(tween(160))
@@ -126,16 +126,22 @@ fun TabSwitcherScreen(
 
         // Layer 2: give the expanding card the full viewport so its vertical
         // scale is not clipped by the header or dock layout bounds.
-        AnimatedVisibility(
-            visible = visible,
-            enter = scaleIn(initialScale = 0.78f) + fadeIn(),
-            exit = fadeOut()
-        ) {
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = (activeGestureTabId == null),
             key = { page -> tabs.getOrNull(page)?.id ?: page },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .animateEnterExit(
+                    enter = scaleIn(
+                        initialScale = 1.35f,
+                        animationSpec = spring(stiffness = 340f, dampingRatio = 0.86f)
+                    ) + fadeIn(tween(180)),
+                    exit = scaleOut(
+                        targetScale = 1.35f,
+                        animationSpec = tween(180, easing = FastOutSlowInEasing)
+                    ) + fadeOut(tween(160))
+                ),
             pageSize = PageSize.Fixed((294f * s).dp),
             pageSpacing = (20f * s).dp,
             contentPadding = PaddingValues(horizontal = (84f * s).dp),
@@ -163,7 +169,6 @@ fun TabSwitcherScreen(
                 )
                 }
             }
-        }
         }
 
         // Layer 3: controls stay above the pager and fade as a card opens.
