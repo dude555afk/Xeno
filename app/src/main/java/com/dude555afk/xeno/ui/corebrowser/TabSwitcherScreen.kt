@@ -114,8 +114,8 @@ fun TabSwitcherScreen(
     AnimatedVisibility(
         visible = visible && !isExiting,
         modifier = Modifier.fillMaxSize(),
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(160))
+        enter = fadeIn(tween(220)),
+        exit = fadeOut(tween(180))
     ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewportWidth = maxWidth
