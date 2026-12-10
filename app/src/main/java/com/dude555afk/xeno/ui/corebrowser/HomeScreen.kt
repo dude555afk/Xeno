@@ -1,22 +1,24 @@
 package com.dude555afk.xeno.ui.corebrowser
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -24,43 +26,46 @@ import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import com.dude555afk.xeno.R
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dude555afk.xeno.R
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
-import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import androidx.compose.ui.text.font.FontWeight
 
 private val DockPlus = Color(0xFF566076)
 
@@ -90,6 +95,7 @@ fun AmbientMeshBackdrop(modifier: Modifier = Modifier) {
 fun HomeScreen(
     s: Float,
     hasTabs: Boolean = true,
+    tabCount: Int = 0,
     onOpenTabs: () -> Unit,
     onNewSearch: () -> Unit,
     onSettings: () -> Unit,
@@ -102,6 +108,7 @@ fun HomeScreen(
             s = s,
             browserMode = false,
             hasTabs = hasTabs,
+            tabCount = tabCount,
             onOpenTabs = onOpenTabs,
             onNewSearch = onNewSearch,
             onRightAction = onSettings,
@@ -186,7 +193,6 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                                 }
                             }
 
-                            // Always snap upright, even when the release speed is below threshold.
                             val nearestUpright = (rotation.value / 360f).roundToInt() * 360f
                             rotation.animateTo(
                                 nearestUpright,
@@ -253,7 +259,9 @@ fun CoreBottomDock(
     s: Float,
     browserMode: Boolean,
     hasTabs: Boolean = true,
+    tabCount: Int = 0,
     onOpenTabs: () -> Unit,
+    onCloseCurrentTab: () -> Unit = {},
     onNewSearch: () -> Unit,
     onRightAction: () -> Unit,
     onSwipeTab: (Int) -> Unit = {},
@@ -262,8 +270,12 @@ fun CoreBottomDock(
 ) {
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { (72f * s).dp.toPx() }
+    val menuSwipeUpPx = with(density) { (48f * s).dp.toPx() }
+    val scrubStepPx = with(density) { (44f * s).dp.toPx() }
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     var dragDistance by remember { mutableFloatStateOf(0f) }
+    val tabsNudge = remember { Animatable(0f) }
     val dockTilt by animateFloatAsState(
         targetValue = if (browserMode) (-dragDistance / swipeThresholdPx * 15f).coerceIn(-15f, 12f) else 0f,
         animationSpec = spring(stiffness = 360f, dampingRatio = 0.90f),
@@ -275,62 +287,137 @@ fun CoreBottomDock(
             .background(if (browserMode) Color(0xFF2D2E32) else Color.Transparent)
             .navigationBarsPadding()
             .height((85f * s).dp)
-            .then(if (browserMode) Modifier.pointerInput(swipeThresholdPx) {
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { change, amount ->
-                        change.consume()
-                        dragDistance = (dragDistance + amount).coerceIn(-swipeThresholdPx * 1.5f, swipeThresholdPx * 1.5f)
-                    },
-                    onDragEnd = {
-                        val distance = dragDistance
-                        dragDistance = 0f
-                        if (abs(distance) >= swipeThresholdPx) onSwipeTab(if (distance < 0f) 1 else -1)
-                    },
-                    onDragCancel = { dragDistance = 0f }
-                )
-            } else Modifier)
+            .then(
+                if (browserMode) {
+                    Modifier.pointerInput(swipeThresholdPx, menuSwipeUpPx) {
+                        var dx = 0f
+                        var dy = 0f
+                        detectDragGestures(
+                            onDragStart = { dx = 0f; dy = 0f },
+                            onDragEnd = {
+                                dragDistance = 0f
+                                if (dy < -menuSwipeUpPx && abs(dy) > abs(dx)) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onRightAction()
+                                } else if (abs(dx) >= swipeThresholdPx && abs(dx) > abs(dy)) {
+                                    onSwipeTab(if (dx < 0f) 1 else -1)
+                                }
+                            },
+                            onDragCancel = {
+                                dx = 0f
+                                dy = 0f
+                                dragDistance = 0f
+                            }
+                        ) { change, drag ->
+                            change.consume()
+                            dx += drag.x
+                            dy += drag.y
+                            if (abs(dx) >= abs(dy)) {
+                                dragDistance = dx.coerceIn(-swipeThresholdPx * 1.5f, swipeThresholdPx * 1.5f)
+                            }
+                        }
+                    }
+                } else Modifier
+            )
     ) {
-        if (browserMode || hasTabs) IconButton(
-            onClick = onOpenTabs,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = (53f * s).dp)
-                .size((48f * s).dp)
-        ) {
-            if (browserMode) {
-                Box(Modifier.size((49f * s).dp, (48f * s).dp)) {
-                    Box(
-                        Modifier.align(Alignment.Center).offset(x = (-5f * s).dp, y = (1f * s).dp)
-                            .size((31f * s).dp, (42f * s).dp)
-                            .graphicsLayer(rotationZ = (-9f + dockTilt).coerceIn(-15f, 12f))
-                            .background(Color(0xFF2D2E32), RoundedCornerShape((7f * s).dp))
-                            .border(1.5.dp, Color.White, RoundedCornerShape((7f * s).dp))
+        if (browserMode || hasTabs) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = (53f * s).dp)
+                    .size((52f * s).dp)
+                    .then(
+                        if (browserMode) {
+                            Modifier.pointerInput(scrubStepPx) {
+                                val maxNudge = 14f * s * density.density
+                                var acc = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { acc = 0f },
+                                    onDragEnd = {
+                                        scope.launch { tabsNudge.animateTo(0f, spring(dampingRatio = 0.5f)) }
+                                    },
+                                    onDragCancel = {
+                                        scope.launch { tabsNudge.animateTo(0f, spring(dampingRatio = 0.5f)) }
+                                    }
+                                ) { change, dx ->
+                                    change.consume()
+                                    acc += dx
+                                    scope.launch {
+                                        tabsNudge.snapTo((tabsNudge.value + dx * 0.35f).coerceIn(-maxNudge, maxNudge))
+                                    }
+                                    if (abs(acc) >= scrubStepPx) {
+                                        onSwipeTab(if (acc < 0f) 1 else -1)
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        acc = 0f
+                                    }
+                                }
+                            }
+                        } else Modifier
                     )
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClick = onOpenTabs,
+                        onLongClick = {
+                            if (browserMode) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onCloseCurrentTab()
+                            } else {
+                                onOpenTabs()
+                            }
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (browserMode) {
                     Box(
-                        Modifier.align(Alignment.Center).offset(x = (6f * s).dp, y = (1f * s).dp)
-                            .size((31f * s).dp, (42f * s).dp)
-                            .graphicsLayer(rotationZ = (8f + dockTilt).coerceIn(-15f, 12f))
-                            .background(Color(0xFF2D2E32), RoundedCornerShape((7f * s).dp))
-                            .border(1.5.dp, Color.White, RoundedCornerShape((7f * s).dp))
+                        Modifier
+                            .size((49f * s).dp, (48f * s).dp)
+                            .offset { IntOffset(tabsNudge.value.roundToInt(), 0) }
+                    ) {
+                        Box(
+                            Modifier.align(Alignment.Center).offset(x = (-5f * s).dp, y = (1f * s).dp)
+                                .size((31f * s).dp, (42f * s).dp)
+                                .graphicsLayer(rotationZ = (-9f + dockTilt).coerceIn(-15f, 12f))
+                                .background(Color(0xFF2D2E32), RoundedCornerShape((7f * s).dp))
+                                .border(1.5.dp, Color.White, RoundedCornerShape((7f * s).dp))
+                        )
+                        Box(
+                            Modifier.align(Alignment.Center).offset(x = (6f * s).dp, y = (1f * s).dp)
+                                .size((31f * s).dp, (42f * s).dp)
+                                .graphicsLayer(rotationZ = (8f + dockTilt).coerceIn(-15f, 12f))
+                                .background(Color(0xFF2D2E32), RoundedCornerShape((7f * s).dp))
+                                .border(1.5.dp, Color.White, RoundedCornerShape((7f * s).dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (tabCount > 0) {
+                                Text(
+                                    text = if (tabCount > 99) "∞" else tabCount.toString(),
+                                    color = Color.White,
+                                    style = TextStyle(
+                                        fontSize = (12f * s).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Archive,
+                        contentDescription = "Archive",
+                        tint = Color.White,
+                        modifier = Modifier.size((25f * s).dp)
                     )
                 }
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Archive,
-                    contentDescription = "Archive",
-                    tint = Color.White,
-                    modifier = Modifier.size((25f * s).dp)
-                )
             }
         }
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .size((96f * s).dp, (55f * s).dp)
-                .background(
-                    if (browserMode) Color(0xFF4A4E59) else DockPlus,
-                    RoundedCornerShape((27.5f * s).dp)
-                )
+                .clip(RoundedCornerShape((27.5f * s).dp))
+                .background(if (browserMode) Color(0xFF4A4E59) else DockPlus)
                 .combinedClickable(
                     onClick = onNewSearch,
                     onLongClick = {
@@ -355,7 +442,7 @@ fun CoreBottomDock(
                 .size((48f * s).dp)
         ) {
             if (browserMode) {
-                androidx.compose.material3.Text(
+                Text(
                     "^",
                     color = Color.White,
                     fontSize = (27f * s).sp,
