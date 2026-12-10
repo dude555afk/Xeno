@@ -4,24 +4,31 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.util.LruCache
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
-import android.webkit.WebView
 import android.webkit.WebSettings
+import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
 
 data class CoreTab(
     val id: Long,
@@ -45,10 +52,13 @@ data class PageSnapshot(
 @Stable
 class WebViewPool(context: Context) {
     private var activityContext = context
+    private val appContext = context.applicationContext
+    private val thumbDir = File(appContext.cacheDir, "tab_thumbs").apply { mkdirs() }
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val webContexts = HashMap<Long, MutableContextWrapper>()
     private val views = LinkedHashMap<Long, WebView>()
     private val zoomLevels = HashMap<Long, Int>()
-    private val snapshotBitmaps = LinkedHashMap<String, Bitmap>()
+    private val snapshotCache = LruCache<String, ImageBitmap>(6)
     private val _tabSnapshots = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val tabSnapshots: StateFlow<Map<String, ImageBitmap>> = _tabSnapshots.asStateFlow()
     private val desktopSites = HashMap<Long, Boolean>()
@@ -162,15 +172,41 @@ class WebViewPool(context: Context) {
             canvas.scale(scale, scale)
             view.draw(canvas)
             val image = bitmap.asImageBitmap()
-            _tabSnapshots.update { it + (tabId to image) }
-            snapshotBitmaps.put(tabId, bitmap)
+            snapshotCache.put(tabId, image)
+            publishSnapshotMap()
+            ioScope.launch {
+                runCatching {
+                    val tmp = File(thumbDir, "$tabId.tmp")
+                    tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 72, it) }
+                    tmp.renameTo(File(thumbDir, "$tabId.jpg"))
+                }
+            }
             image
         }.getOrNull()
     }
 
+    /** Restores a disk-cached thumbnail into the 6-slot LRU cache when a card comes into view. */
+    fun ensureSnapshotLoaded(tabId: String) {
+        if (snapshotCache.get(tabId) != null) return
+        ioScope.launch {
+            val file = File(thumbDir, "$tabId.jpg")
+            if (!file.exists()) return@launch
+            val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+            val decoded = runCatching { BitmapFactory.decodeFile(file.path, opts)?.asImageBitmap() }.getOrNull()
+                ?: return@launch
+            snapshotCache.put(tabId, decoded)
+            publishSnapshotMap()
+        }
+    }
+
+    private fun publishSnapshotMap() {
+        _tabSnapshots.value = snapshotCache.snapshot()
+    }
+
     private fun clearSnapshot(tabId: String) {
-        _tabSnapshots.update { it - tabId }
-        snapshotBitmaps.remove(tabId)
+        snapshotCache.remove(tabId)
+        publishSnapshotMap()
+        ioScope.launch { runCatching { File(thumbDir, "$tabId.jpg").delete() } }
     }
 
     fun goBack(tabId: Long) { views[tabId]?.takeIf { it.canGoBack() }?.goBack() }
@@ -224,7 +260,9 @@ class WebViewPool(context: Context) {
 
     fun destroyAll() {
         views.keys.toList().forEach(::destroy)
-        snapshotBitmaps.keys.toList().forEach(::clearSnapshot)
+        snapshotCache.evictAll()
+        publishSnapshotMap()
+        ioScope.launch { thumbDir.listFiles()?.forEach { it.delete() } }
     }
 
     companion object {
