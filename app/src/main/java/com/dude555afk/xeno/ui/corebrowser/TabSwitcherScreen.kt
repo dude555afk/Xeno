@@ -74,6 +74,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -158,11 +160,7 @@ fun TabSwitcherScreen(
             val viewportWidth = maxWidth
             val viewportHeight = maxHeight
 
-            AmbientMeshBackdrop(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 1f - expandProgress }
-            )
+            AmbientMeshBackdrop(Modifier.fillMaxSize())
 
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 // Top bar: tab search toggle + domain header (carousel)
@@ -536,10 +534,15 @@ private fun TabPreviewCard(
 
     val currentW = lerp(cardWidth, viewportWidth, expandProgress)
     val currentH = lerp(cardHeight, viewportHeight, expandProgress)
+    val viewportHeightPx = with(density) { viewportHeight.toPx() }
+    var cardCenterY by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier = Modifier
             .size(cardWidth, cardHeight)
+            .onGloballyPositioned { coords ->
+                cardCenterY = coords.positionInRoot().y + coords.size.height / 2f
+            }
             .zIndex(if (expandProgress > 0f) 10f else 0f),
         contentAlignment = Alignment.Center
     ) {
@@ -554,7 +557,11 @@ private fun TabPreviewCard(
                     }
                 )
                 .graphicsLayer {
-                    translationY = if (offset.value < 0f) offset.value else 0f
+                    translationY = when {
+                        offset.value < 0f -> offset.value
+                        expandProgress > 0f && cardCenterY > 0f -> (viewportHeightPx / 2f - cardCenterY) * expandProgress
+                        else -> 0f
+                    }
                     alpha = if (offset.value < 0f) {
                         (1f - abs(offset.value) / fadeDistancePx).coerceIn(0f, 1f)
                     } else {

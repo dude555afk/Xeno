@@ -81,6 +81,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,6 +102,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -166,7 +168,7 @@ fun BrowserScreen(
     var findQuery by remember(tabId) { mutableStateOf("") }
     var dockHidden by remember(tabId) { mutableStateOf(false) }
     val density = LocalDensity.current
-    val fullDockHidePx = with(density) { (85f * s).dp.toPx() } + WindowInsets.navigationBars.getBottom(density).toFloat()
+    var dockHeightPx by remember { mutableFloatStateOf(0f) }
     val dockOffset = remember { Animatable(0f) }
 
     DisposableEffect(pool, tabId) {
@@ -178,8 +180,10 @@ fun BrowserScreen(
         }
         onDispose { pool.onScrollDelta = null }
     }
-    LaunchedEffect(dockHidden, fullDockHidePx) {
-        dockOffset.animateTo(if (dockHidden) fullDockHidePx else 0f, tween(220, easing = FastOutSlowInEasing))
+    LaunchedEffect(dockHidden, dockHeightPx) {
+        if (dockHeightPx > 0f) {
+            dockOffset.animateTo(if (dockHidden) dockHeightPx else 0f, tween(220, easing = FastOutSlowInEasing))
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
@@ -230,6 +234,7 @@ fun BrowserScreen(
         }
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { dockHeightPx = it.height.toFloat() }
                 .graphicsLayer { translationY = dockOffset.value }
         ) {
             CoreBottomDock(
