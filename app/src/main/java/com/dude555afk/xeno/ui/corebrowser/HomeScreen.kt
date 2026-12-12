@@ -1,6 +1,21 @@
 package com.dude555afk.xeno.ui.corebrowser
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.HapticFeedbackConstants
+import android.view.Surface
+import android.view.View
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -9,14 +24,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,10 +65,14 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -59,13 +83,16 @@ import androidx.compose.ui.unit.sp
 import com.dude555afk.xeno.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val DockPlus = Color(0xFF566076)
 
@@ -103,7 +130,7 @@ fun HomeScreen(
 ) {
     Box(Modifier.fillMaxSize()) {
         AmbientMeshBackdrop()
-        ArcStarburstLogo(s, Modifier.align(Alignment.Center))
+        ArcStarburstLogo(s = s, onTap = onNewSearch)
         CoreBottomDock(
             s = s,
             browserMode = false,
@@ -118,139 +145,349 @@ fun HomeScreen(
     }
 }
 
+private class LogoBody {
+    var x by mutableFloatStateOf(0f)
+    var y by mutableFloatStateOf(0f)
+    var angle by mutableFloatStateOf(0f)
+    var scale by mutableFloatStateOf(1f)
+    var vx = 0f
+    var vy = 0f
+    var spin = 0f
+    var loose by mutableStateOf(false)
+    @Volatile var ax = 0f
+    @Volatile var ay = 0f
+}
+
+/**
+ * Interactive Arc starburst logo toy: grab anywhere to pivot around your finger,
+ * throw it to bounce off screen edges with spin transfer, shake the phone while
+ * loose to rattle it around, or double-tap to spring back home. Tapping opens search.
+ */
 @Composable
-fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
-    val rotation = remember { Animatable(0f) }
-    val offsetX = remember { Animatable(0f) }
-    val offsetY = remember { Animatable(0f) }
-    val haptics = LocalHapticFeedback.current
-    var isDragging by remember { mutableStateOf(false) }
-    var dragTranslationX by remember { mutableFloatStateOf(0f) }
-    var dragTranslationY by remember { mutableFloatStateOf(0f) }
-    var dragRotation by remember { mutableFloatStateOf(0f) }
+fun BoxScope.ArcStarburstLogo(
+    s: Float,
+    onTap: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val body = remember { LogoBody() }
+    val haptics = remember(view) { ToyHaptics(view) }
+    val scope = rememberCoroutineScope()
+    val sim = remember { arrayOfNulls<Job>(1) }
+    val radius = with(density) { (64f * s).dp.toPx() }
+    val grabRadius = with(density) { (88f * s).dp.toPx() }
+    val pinRadius = with(density) { (28f * s).dp.toPx() }
+    val area = remember { floatArrayOf(0f, 0f) }
+    val pendingTap = remember { arrayOfNulls<Job>(1) }
+    val lastLogoTap = remember { longArrayOf(0L) }
+
+    fun launchFly() {
+        if (area[0] <= 0f || sim[0]?.isActive == true) return
+        sim[0] = scope.launch {
+            flyLogo(body, haptics, radius, area[0], area[1])
+            if (hypot(body.x, body.y) < pinRadius) {
+                body.loose = false
+                settleLogo(body, haptics)
+            }
+        }
+    }
+
+    fun pinHome() {
+        sim[0]?.cancel()
+        body.loose = false
+        sim[0] = scope.launch { settleLogo(body, haptics) }
+    }
+
+    if (body.loose) {
+        val ctx = LocalContext.current
+        val pxPerMeter = with(density) { 2600.dp.toPx() }
+        DisposableEffect(Unit) {
+            val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val linear = sm?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+            val sensor = linear ?: sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            val gravity = FloatArray(3)
+            var primed = linear != null
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(e: SensorEvent) {
+                    val v = e.values
+                    if (!primed) {
+                        v.copyInto(gravity, 0, 0, 3)
+                        primed = true
+                        return
+                    }
+                    if (linear == null) {
+                        for (i in 0..2) gravity[i] = gravity[i] * 0.94f + v[i] * 0.06f
+                    }
+                    var lx = v[0] - gravity[0]
+                    var ly = v[1] - gravity[1]
+                    val mag = hypot(lx, ly)
+                    if (mag < 1.5f) {
+                        body.ax = 0f
+                        body.ay = 0f
+                        return
+                    }
+                    val k = (mag - 1.5f) / mag
+                    lx *= k
+                    ly *= k
+                    val rot = view.display?.rotation ?: Surface.ROTATION_0
+                    val (sx, sUp) = when (rot) {
+                        Surface.ROTATION_90 -> ly to -lx
+                        Surface.ROTATION_180 -> -lx to -ly
+                        Surface.ROTATION_270 -> -ly to lx
+                        else -> lx to ly
+                    }
+                    body.ax = -sx * pxPerMeter
+                    body.ay = sUp * pxPerMeter
+                    view.post { launchFly() }
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            }
+            if (sensor != null) sm?.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+            onDispose {
+                sm?.unregisterListener(listener)
+                body.ax = 0f
+                body.ay = 0f
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .matchParentSize()
+            .onSizeChanged {
+                area[0] = it.width.toFloat()
+                area[1] = it.height.toFloat()
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val centre = Offset(size.width / 2f + body.x, size.height / 2f + body.y)
+                    var r = down.position - centre
+                    val onLogo = r.getDistance() < grabRadius
+                    if (onLogo) {
+                        sim[0]?.cancel()
+                        pendingTap[0]?.cancel()
+                        body.vx = 0f
+                        body.vy = 0f
+                        body.spin = 0f
+                        haptics.grab()
+                        scope.launch {
+                            animate(
+                                body.scale,
+                                1.08f,
+                                animationSpec = spring(0.5f, Spring.StiffnessMedium)
+                            ) { v, _ -> body.scale = v }
+                        }
+                    }
+                    val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+                    val angles = ArrayDeque<Pair<Long, Float>>().apply { add(down.uptimeMillis to body.angle) }
+                    var moved = false
+                    var lastTick = body.angle
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        if (!moved && (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            moved = true
+                        }
+                        if (!moved || !onLogo) continue
+                        ch.consume()
+                        body.loose = true
+                        val d = ch.positionChange()
+                        val inertia = radius * radius * 0.8f
+                        val dTheta = (r.x * d.y - r.y * d.x) / (r.getDistanceSquared() + inertia)
+                        r = rotateOffset(r, dTheta)
+                        body.angle += (dTheta * 180f / PI).toFloat()
+                        val c = ch.position - r
+                        body.x = c.x - size.width / 2f
+                        body.y = c.y - size.height / 2f
+                        tracker.addPosition(ch.uptimeMillis, ch.position)
+                        angles.addLast(ch.uptimeMillis to body.angle)
+                        while (angles.size > 2 && ch.uptimeMillis - angles.first().first > 90) {
+                            angles.removeFirst()
+                        }
+                        if (abs(body.angle - lastTick) >= 45f) {
+                            haptics.spinTick(0.35f)
+                            lastTick = body.angle
+                        }
+                    }
+                    if (!onLogo) {
+                        if (!moved) onTap()
+                        return@awaitEachGesture
+                    }
+                    scope.launch {
+                        animate(
+                            body.scale,
+                            1f,
+                            animationSpec = spring(0.45f, Spring.StiffnessMedium)
+                        ) { v, _ -> body.scale = v }
+                    }
+                    if (!moved) {
+                        haptics.release(0.2f)
+                        if (!body.loose) {
+                            onTap()
+                            pinHome()
+                            return@awaitEachGesture
+                        }
+                        val now = System.currentTimeMillis()
+                        if (now - lastLogoTap[0] < viewConfiguration.doubleTapTimeoutMillis) {
+                            lastLogoTap[0] = 0L
+                            pinHome()
+                        } else {
+                            lastLogoTap[0] = now
+                            launchFly()
+                            pendingTap[0] = scope.launch {
+                                delay(viewConfiguration.doubleTapTimeoutMillis)
+                                onTap()
+                            }
+                        }
+                        return@awaitEachGesture
+                    }
+                    val v = tracker.calculateVelocity()
+                    val maxV = 9000f
+                    body.vx = v.x.coerceIn(-maxV, maxV)
+                    body.vy = v.y.coerceIn(-maxV, maxV)
+                    val (t0, a0) = angles.first()
+                    val (t1, a1) = angles.last()
+                    body.spin = if (t1 > t0) ((a1 - a0) / ((t1 - t0) / 1000f)).coerceIn(-2400f, 2400f) else 0f
+                    haptics.release((hypot(body.vx, body.vy) / 6000f).coerceIn(0.15f, 0.8f))
+                    launchFly()
+                }
+            }
+    )
+
     Image(
         painter = painterResource(id = R.drawable.arc_search_logo),
         contentDescription = "Arc Search logo",
         contentScale = ContentScale.Fit,
-        modifier = modifier.size((183f * s).dp, (151f * s).dp)
-            .pointerInput(Unit) {
-                coroutineScope {
-                    val gestureScope = this
-                    val tracker = VelocityTracker()
-                    var spinJob: Job? = null
-                    var returnJob: Job? = null
-                    var startAngle = 0f
-                    var lastTouchAngle = 0f
-                    var accumulatedDragRadians = 0f
-                    var tx = 0f
-                    var ty = 0f
-
-                    fun finishDrag(omega0Deg: Float) {
-                        returnJob?.cancel()
-                        returnJob = gestureScope.launch {
-                            offsetX.snapTo(dragTranslationX)
-                            offsetY.snapTo(dragTranslationY)
-                            isDragging = false
-                            coroutineScope {
-                                launch {
-                                    offsetX.animateTo(
-                                        0f,
-                                        spring(stiffness = 260f, dampingRatio = 0.68f)
-                                    )
-                                }
-                                launch {
-                                    offsetY.animateTo(
-                                        0f,
-                                        spring(stiffness = 260f, dampingRatio = 0.68f)
-                                    )
-                                }
-                            }
-                        }
-
-                        spinJob?.cancel()
-                        spinJob = gestureScope.launch {
-                            rotation.snapTo(dragRotation)
-                            isDragging = false
-
-                            val spinStart = rotation.value
-                            var elapsedSec = 0f
-                            var lastFrame = 0L
-                            var lastBoundary = floor(spinStart / 45f).toInt()
-                            while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
-                                val frame = withFrameNanos { it }
-                                if (lastFrame != 0L) {
-                                    elapsedSec += (frame - lastFrame) / 1_000_000_000f
-                                }
-                                lastFrame = frame
-                                val angle = spinStart + (omega0Deg / 1.15f) *
-                                    (1f - exp(-1.15f * elapsedSec))
-                                rotation.snapTo(angle)
-                                val boundary = floor(angle / 45f).toInt()
-                                val step = if (boundary >= lastBoundary) 1 else -1
-                                while (lastBoundary != boundary) {
-                                    lastBoundary += step
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
-
-                            val nearestUpright = (rotation.value / 360f).roundToInt() * 360f
-                            rotation.animateTo(
-                                nearestUpright,
-                                animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
-                            )
-                        }
-                    }
-                    detectDragGestures(
-                        onDragStart = { point ->
-                            spinJob?.cancel()
-                            spinJob = null
-                            returnJob?.cancel()
-                            returnJob = null
-                            tracker.resetTracking()
-                            tracker.addPosition(android.os.SystemClock.uptimeMillis(), point)
-                            startAngle = rotation.value
-                            dragTranslationX = offsetX.value
-                            dragTranslationY = offsetY.value
-                            dragRotation = startAngle
-                            tx = point.x - (size.width * 0.5f + dragTranslationX)
-                            ty = point.y - (size.height * 0.53f + dragTranslationY)
-                            lastTouchAngle = atan2(ty, tx)
-                            accumulatedDragRadians = 0f
-                            isDragging = true
-                        },
-                        onDrag = { change, dragAmount ->
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            dragTranslationX += dragAmount.x
-                            dragTranslationY += dragAmount.y
-                            tx = change.position.x - (size.width * 0.5f + dragTranslationX)
-                            ty = change.position.y - (size.height * 0.53f + dragTranslationY)
-                            val touchAngle = atan2(ty, tx)
-                            var deltaRadians = touchAngle - lastTouchAngle
-                            if (deltaRadians > PI) deltaRadians -= 2f * PI.toFloat()
-                            if (deltaRadians < -PI) deltaRadians += 2f * PI.toFloat()
-                            accumulatedDragRadians += deltaRadians
-                            lastTouchAngle = touchAngle
-                            dragRotation = startAngle +
-                                accumulatedDragRadians * (180f / PI.toFloat())
-                            change.consume()
-                        },
-                        onDragEnd = {
-                            val velocity = tracker.calculateVelocity()
-                            val omega0Deg = (((tx * velocity.y) - (ty * velocity.x)) /
-                                maxOf(1f, tx * tx + ty * ty)) * (180f / PI.toFloat())
-                            finishDrag(omega0Deg)
-                        },
-                        onDragCancel = { finishDrag(0f) }
-                    )
-                }
-            }
+        modifier = modifier
+            .align(Alignment.Center)
+            .requiredSize((183f * s).dp, (151f * s).dp)
             .graphicsLayer {
-                translationX = if (isDragging) dragTranslationX else offsetX.value
-                translationY = if (isDragging) dragTranslationY else offsetY.value
-                rotationZ = if (isDragging) dragRotation else rotation.value
+                translationX = body.x
+                translationY = body.y
+                rotationZ = body.angle
+                scaleX = body.scale
+                scaleY = body.scale
                 transformOrigin = TransformOrigin(0.5f, 0.53f)
             }
     )
+}
+
+private fun rotateOffset(p: Offset, theta: Float): Offset {
+    val c = cos(theta)
+    val s = sin(theta)
+    return Offset(p.x * c - p.y * s, p.x * s + p.y * c)
+}
+
+private suspend fun flyLogo(b: LogoBody, haptics: ToyHaptics, radius: Float, w: Float, h: Float) {
+    val maxX = (w / 2f - radius).coerceAtLeast(0f)
+    val maxY = (h / 2f - radius).coerceAtLeast(0f)
+    val restitution = 0.72f
+    val grip = 0.35f
+    var last = withFrameNanos { it }
+    var resting = 0f
+    var lastTick = b.angle
+    while (true) {
+        val now = withFrameNanos { it }
+        val dt = ((now - last) / 1e9f).coerceIn(0f, 1f / 30f)
+        last = now
+        b.vx = (b.vx + b.ax * dt).coerceIn(-12000f, 12000f)
+        b.vy = (b.vy + b.ay * dt).coerceIn(-12000f, 12000f)
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        b.angle += b.spin * dt
+        val drag = exp(-1.1f * dt)
+        b.vx *= drag
+        b.vy *= drag
+        b.spin *= exp(-1.4f * dt)
+
+        val toDeg = (180f / PI).toFloat()
+        if (b.x > maxX && b.vx > 0f) {
+            b.x = maxX; haptics.bounce(b.vx); b.vx *= -restitution; b.spin += (-b.vy / radius * toDeg - b.spin) * grip
+        }
+        if (b.x < -maxX && b.vx < 0f) {
+            b.x = -maxX; haptics.bounce(b.vx); b.vx *= -restitution; b.spin += (b.vy / radius * toDeg - b.spin) * grip
+        }
+        if (b.y > maxY && b.vy > 0f) {
+            b.y = maxY; haptics.bounce(b.vy); b.vy *= -restitution; b.spin += (b.vx / radius * toDeg - b.spin) * grip
+        }
+        if (b.y < -maxY && b.vy < 0f) {
+            b.y = -maxY; haptics.bounce(b.vy); b.vy *= -restitution; b.spin += (-b.vx / radius * toDeg - b.spin) * grip
+        }
+
+        if (abs(b.angle - lastTick) >= 60f) {
+            if (abs(b.spin) > 240f) haptics.spinTick((abs(b.spin) / 2400f).coerceIn(0.08f, 0.4f))
+            lastTick = b.angle
+        }
+
+        val slow = hypot(b.vx, b.vy) < 40f && abs(b.spin) < 30f && b.ax == 0f && b.ay == 0f
+        resting = if (slow) resting + dt else 0f
+        if (resting > 0.25f) break
+    }
+}
+
+private suspend fun settleLogo(b: LogoBody, haptics: ToyHaptics) = coroutineScope {
+    val spec = spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessVeryLow)
+    val home = floor((b.angle + 180f) / 360f) * 360f
+    val far = hypot(b.x, b.y) > 4f || abs(b.angle - home) > 2f
+    launch { animate(b.x, 0f, b.vx, spec) { v, vel -> b.x = v; b.vx = vel } }
+    launch { animate(b.y, 0f, b.vy, spec) { v, vel -> b.y = v; b.vy = vel } }
+    launch { animate(b.angle, home, b.spin, spring(0.55f, Spring.StiffnessVeryLow)) { v, vel -> b.angle = v; b.spin = vel } }
+    if (far) launch { delay(650); haptics.release(0.12f) }
+}
+
+private class ToyHaptics(private val view: View) {
+    private val vibrator: Vibrator? = runCatching {
+        val ctx = view.context
+        if (Build.VERSION.SDK_INT >= 31) {
+            (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            ctx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+    }.getOrNull()
+    private val primitives = Build.VERSION.SDK_INT >= 30 && vibrator?.hasVibrator() == true &&
+        vibrator.areAllPrimitivesSupported(
+            VibrationEffect.Composition.PRIMITIVE_CLICK,
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+        )
+    private val thud = primitives && Build.VERSION.SDK_INT >= 31 &&
+        vibrator!!.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD)
+    private var lastAt = 0L
+
+    private fun play(primitive: Int, scale: Float, fallback: Int, minGapMs: Long = 0) {
+        val now = System.currentTimeMillis()
+        if (now - lastAt < minGapMs) return
+        lastAt = now
+        if (primitives && Build.VERSION.SDK_INT >= 30) {
+            val effect = VibrationEffect.startComposition().addPrimitive(primitive, scale.coerceIn(0f, 1f)).compose()
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    vibrator!!.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
+                } else {
+                    vibrator!!.vibrate(effect)
+                }
+            }
+        } else {
+            view.performHapticFeedback(fallback)
+        }
+    }
+
+    fun grab() = play(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.55f, HapticFeedbackConstants.LONG_PRESS)
+    fun release(strength: Float) = play(VibrationEffect.Composition.PRIMITIVE_CLICK, strength, HapticFeedbackConstants.CLOCK_TICK)
+    fun spinTick(strength: Float) = play(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, strength, HapticFeedbackConstants.CLOCK_TICK, minGapMs = 35)
+    fun bounce(speed: Float) {
+        val strength = (abs(speed) / 5000f).coerceIn(0.12f, 1f)
+        if (abs(speed) < 120f) return
+        play(
+            if (thud) VibrationEffect.Composition.PRIMITIVE_THUD else VibrationEffect.Composition.PRIMITIVE_CLICK,
+            strength,
+            if (strength > 0.5f) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.VIRTUAL_KEY
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
