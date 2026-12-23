@@ -56,6 +56,10 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     SideEffect { pool.updateActivityContext(context) }
 
     var settings by remember { mutableStateOf(store.loadSettings()) }
+
+    LaunchedEffect(settings.adBlockByDefault) {
+        pool.setDefaultAdBlockEnabled(settings.adBlockByDefault)
+    }
     val history = remember { mutableStateListOf<HistoryEntry>().apply { addAll(store.loadHistory()) } }
     val bookmarks = remember { mutableStateListOf<BookmarkEntry>().apply { addAll(store.loadBookmarks()) } }
     var settingsVisible by remember { mutableStateOf(false) }
@@ -335,6 +339,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         SearchBottomSheet(
             visible = searchVisible,
             s = s,
+            searchEnginePrefix = settings.searchEngine.queryPrefix,
             initialQuery = searchInitialQuery,
             peekingTab = searchOriginTab,
             peekingSnapshot = searchOriginTab?.let { tabSnapshots[it.id.toString()] },
@@ -375,6 +380,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         if (voiceVisible) {
             VoiceSearchOverlay(
                 s = s,
+                searchEnginePrefix = settings.searchEngine.queryPrefix,
                 onDismiss = { voiceVisible = false },
                 onSubmit = { spokenTarget ->
                     val createNew = searchCreatesNewTab || tabs.isEmpty() || screen == CoreScreen.HOME
@@ -399,6 +405,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onDismiss = { settingsVisible = false },
             onUpdateSettings = { updated ->
                 settings = updated
+                pool.setDefaultAdBlockEnabled(updated.adBlockByDefault)
                 scope.launch(Dispatchers.IO) { store.saveSettings(updated) }
             },
             onOpenUrl = { url ->

@@ -213,7 +213,7 @@ class WebViewPool(context: Context) {
         }
     }
 
-    fun setAdBlockEnabled(tabId: Long, enabled: Boolean) {
+    fun setDefaultAdBlockEnabled(enabled: Boolean) {
         adBlockEnabled = enabled
         _snapshots.update { current ->
             current.mapValues { (id, snap) ->
@@ -223,6 +223,10 @@ class WebViewPool(context: Context) {
                 )
             }
         }
+    }
+
+    fun setAdBlockEnabled(tabId: Long, enabled: Boolean) {
+        setDefaultAdBlockEnabled(enabled)
         views[tabId]?.reload()
     }
 

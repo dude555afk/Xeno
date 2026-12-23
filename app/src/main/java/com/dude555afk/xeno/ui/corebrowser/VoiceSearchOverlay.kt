@@ -86,6 +86,7 @@ private const val VoiceNoMatch = "Didn't catch that. Try again."
 @Composable
 fun VoiceSearchOverlay(
     s: Float,
+    searchEnginePrefix: String = "https://duckduckgo.com/?q=",
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
 ) {
@@ -189,7 +190,7 @@ fun VoiceSearchOverlay(
                     .orEmpty()
                 if (spoken.isNotBlank()) {
                     closing = true
-                    currentOnSubmit.value.invoke(resolveSearchTarget(spoken))
+                    currentOnSubmit.value.invoke(resolveSearchTarget(spoken, searchEnginePrefix))
                 } else {
                     transcription = VoiceNoMatch
                 }
@@ -400,7 +401,7 @@ fun VoiceSearchOverlay(
                     if (partialText.isNotBlank()) {
                         recognizer?.stopListening()
                         closing = true
-                        currentOnSubmit.value.invoke(resolveSearchTarget(partialText))
+                        currentOnSubmit.value.invoke(resolveSearchTarget(partialText, searchEnginePrefix))
                     } else if (!listening) {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                             PackageManager.PERMISSION_GRANTED
