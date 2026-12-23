@@ -87,7 +87,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
 
     fun openTabSwitcher() {
         if (tabs.isEmpty()) return
-        tabs.forEach { pool.captureSnapshot(it.id.toString()) }
+        pool.captureSnapshot(activeTabId.toString())
         screen = CoreScreen.TABS
     }
 
@@ -263,6 +263,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             snapshots = tabSnapshots,
             activeTabId = activeTabId,
             s = s,
+            onRequestSnapshot = { pool.ensureSnapshotLoaded(it) },
             onSelect = { selected ->
                 if (selected.url.isNotBlank() && !pool.contains(selected.id)) {
                     pool.navigate(selected.id, selected.url)
@@ -296,6 +297,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             peekingTab = searchOriginTab,
             peekingSnapshot = searchOriginTab?.let { tabSnapshots[it.id.toString()] },
             recentTabs = tabs.filter { it.id != searchOriginTab?.id },
+            pinnedTabs = tabs.filter { it.pinned && it.url.isNotBlank() },
             onDismiss = {
                 searchVisible = false
                 searchCreatesNewTab = false
@@ -313,6 +315,10 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                 searchInitialQuery = ""
                 searchOriginTab = null
                 screen = if (tab.url.isBlank()) CoreScreen.HOME else CoreScreen.BROWSER
+            },
+            onUnpinTab = { pin ->
+                val index = tabs.indexOfFirst { it.id == pin.id }
+                if (index >= 0) tabs[index] = tabs[index].copy(pinned = false)
             },
             onSubmit = { target ->
                 val createNew = searchCreatesNewTab
