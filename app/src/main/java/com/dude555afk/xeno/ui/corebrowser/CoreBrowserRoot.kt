@@ -1,7 +1,6 @@
 package com.dude555afk.xeno.ui.corebrowser
 
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -32,9 +31,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dude555afk.xeno.core.browser.CoreTab
+import com.dude555afk.xeno.core.browser.CoreBrowserStore
+import com.dude555afk.xeno.core.browser.CoreSettings
+import com.dude555afk.xeno.core.browser.HistoryEntry
+import com.dude555afk.xeno.core.browser.BookmarkEntry
 import com.dude555afk.xeno.core.browser.PageSnapshot
 import com.dude555afk.xeno.core.browser.WebViewPool
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class CoreScreen { HOME, BROWSER, TABS }
 private data class ClosedTab(val tab: CoreTab, val index: Int)
@@ -45,13 +50,25 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     val configuration = LocalConfiguration.current
     val s = configuration.screenWidthDp / 462f
     val pool = remember { WebViewPool(context) }
+    val store = remember { CoreBrowserStore(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     SideEffect { pool.updateActivityContext(context) }
 
-    val tabs = remember { mutableStateListOf<CoreTab>() }
-    var nextId by remember { mutableLongStateOf(1L) }
-    var activeTabId by remember { mutableLongStateOf(0L) }
+    var settings by remember { mutableStateOf(store.loadSettings()) }
+    val history = remember { mutableStateListOf<HistoryEntry>().apply { addAll(store.loadHistory()) } }
+    val bookmarks = remember { mutableStateListOf<BookmarkEntry>().apply { addAll(store.loadBookmarks()) } }
+    var settingsVisible by remember { mutableStateOf(false) }
+    val restored = remember {
+        if (settings.restoreSession && initialUrl.isNullOrBlank()) store.loadSession() else null
+    }
+    val restoredTabs = restored?.tabs.orEmpty()
+    val tabs = remember { mutableStateListOf<CoreTab>().apply { addAll(restoredTabs) } }
+    var nextId by remember { mutableLongStateOf(restored?.nextId ?: 1L) }
+    var activeTabId by remember {
+        mutableLongStateOf(restored?.activeTabId?.takeIf { id -> restoredTabs.any { it.id == id } }
+            ?: restoredTabs.firstOrNull()?.id ?: 0L)
+    }
     var screen by remember {
         mutableStateOf(if (initialUrl.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER)
     }
@@ -77,6 +94,29 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             val nextTitle = snapshot.title.ifBlank { current.title }
             if (current.url != snapshot.url || current.title != nextTitle) {
                 tabs[index] = current.copy(url = snapshot.url, title = nextTitle)
+            }
+        }
+    }
+
+    LaunchedEffect(tabs.toList(), activeTabId, nextId, settings.restoreSession) {
+        if (settings.restoreSession) {
+            val snapTabs = tabs.toList()
+            val aid = activeTabId
+            val nid = nextId
+            withContext(Dispatchers.IO) { store.saveSession(snapTabs, aid, nid) }
+        }
+    }
+
+    LaunchedEffect(activeTabId, snapshot.url, snapshot.loading, snapshot.title, settings.saveHistory) {
+        if (!snapshot.loading && snapshot.url.startsWith("http") && settings.saveHistory) {
+            val url = snapshot.url
+            val title = snapshot.title.ifBlank { Uri.parse(url).host?.removePrefix("www.") ?: url }
+            if (history.firstOrNull()?.url != url) {
+                history.removeAll { it.url == url }
+                history.add(0, HistoryEntry(url, title, System.currentTimeMillis()))
+                while (history.size > 300) history.removeAt(history.lastIndex)
+                val copy = history.toList()
+                withContext(Dispatchers.IO) { store.saveHistory(copy) }
             }
         }
     }
@@ -141,6 +181,14 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
 
     fun submitSearch(target: String, forceNewTab: Boolean) {
         if (target.isBlank()) return
+        val targetUri = Uri.parse(target)
+        val isDefaultEngineQuery = targetUri.host == "duckduckgo.com" &&
+            targetUri.path == "/" && targetUri.getQueryParameter("q") != null
+        val resolvedTarget = if (isDefaultEngineQuery) {
+            settings.searchEngine.queryPrefix + Uri.encode(targetUri.getQueryParameter("q").orEmpty())
+        } else {
+            resolveSearchTarget(target, settings.searchEngine.queryPrefix)
+        }
         if (forceNewTab || tabs.isEmpty() || activeTabId == 0L) {
             val tab = CoreTab(id = nextId++)
             tabs.add(tab)
@@ -148,19 +196,19 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         }
         val currentIndex = tabs.indexOfFirst { it.id == activeTabId }
         if (currentIndex >= 0) {
-            val uri = Uri.parse(target)
+            val uri = Uri.parse(resolvedTarget)
             tabs[currentIndex] = tabs[currentIndex].copy(
-                url = target,
+                url = resolvedTarget,
                 title = uri.host?.removePrefix("www.") ?: "Loading..."
             )
         }
-        pool.navigate(activeTabId, target)
+        pool.navigate(activeTabId, resolvedTarget)
         screen = CoreScreen.BROWSER
     }
 
     LaunchedEffect(initialUrl) {
         if (!initialUrl.isNullOrBlank()) {
-            submitSearch(resolveSearchTarget(initialUrl), forceNewTab = true)
+            submitSearch(resolveSearchTarget(initialUrl, settings.searchEngine.queryPrefix), forceNewTab = true)
         }
     }
 
@@ -227,13 +275,7 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                     onOpenTabs = ::openTabSwitcher,
                     onNewSearch = ::openSearchFromHome,
                     onVoiceSearch = { voiceVisible = true },
-                    onSettings = {
-                        Toast.makeText(
-                            context,
-                            "Core browser settings are coming in the next layer.",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                    onSettings = { settingsVisible = true }
                 )
             } else {
                 BrowserScreen(
@@ -345,6 +387,41 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                 }
             )
         }
+
+        CoreSettingsSheet(
+            visible = settingsVisible,
+            s = s,
+            settings = settings,
+            history = history.toList(),
+            bookmarks = bookmarks.toList(),
+            activeUrl = activeTab?.url.orEmpty(),
+            activeTitle = activeTab?.title.orEmpty(),
+            onDismiss = { settingsVisible = false },
+            onUpdateSettings = { updated ->
+                settings = updated
+                scope.launch(Dispatchers.IO) { store.saveSettings(updated) }
+            },
+            onOpenUrl = { url ->
+                settingsVisible = false
+                submitSearch(url, forceNewTab = true)
+            },
+            onRemoveHistory = { entry ->
+                history.removeAll { it.url == entry.url && it.visitedAt == entry.visitedAt }
+                val copy = history.toList()
+                scope.launch(Dispatchers.IO) { store.saveHistory(copy) }
+            },
+            onClearHistory = {
+                history.clear()
+                scope.launch(Dispatchers.IO) { store.saveHistory(emptyList()) }
+            },
+            onToggleBookmark = { url, title ->
+                val idx = bookmarks.indexOfFirst { it.url == url }
+                if (idx >= 0) bookmarks.removeAt(idx)
+                else bookmarks.add(0, BookmarkEntry(url, title.ifBlank { url }, System.currentTimeMillis()))
+                val copy = bookmarks.toList()
+                scope.launch(Dispatchers.IO) { store.saveBookmarks(copy) }
+            }
+        )
 
         SnackbarHost(
             hostState = snackbarHostState,

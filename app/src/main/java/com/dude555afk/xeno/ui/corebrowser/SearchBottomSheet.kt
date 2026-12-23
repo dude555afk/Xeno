@@ -649,7 +649,7 @@ fun SearchBottomSheet(
     }
 }
 
-fun resolveSearchTarget(input: String): String {
+fun resolveSearchTarget(input: String, searchEnginePrefix: String = "https://duckduckgo.com/?q="): String {
     val text = input.trim()
     if (text.isEmpty()) return ""
     val candidate = if (text.startsWith("http://", true) || text.startsWith("https://", true)) {
@@ -664,6 +664,6 @@ fun resolveSearchTarget(input: String): String {
         !host.isNullOrBlank() &&
         (host.contains('.') || host == "localhost" || host.startsWith("192.168.") || host.startsWith("10."))
     return if (looksLikeUrl) candidate else {
-        "https://duckduckgo.com/?q=" + Uri.encode(text)
+        searchEnginePrefix + Uri.encode(text)
     }
 }
