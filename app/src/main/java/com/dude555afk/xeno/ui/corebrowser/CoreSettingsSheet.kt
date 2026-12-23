@@ -73,6 +73,7 @@ fun CoreSettingsSheet(
     onOpenUrl: (String) -> Unit,
     onRemoveHistory: (HistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
+    onClearBrowsingData: () -> Unit = {},
     onToggleBookmark: (url: String, title: String) -> Unit
 ) {
     var page by remember { mutableStateOf(SettingsPage.SETTINGS) }
@@ -144,6 +145,20 @@ fun CoreSettingsSheet(
                                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SettingsCard)
                                     .clickable(enabled = history.isNotEmpty(), onClick = onClearHistory).padding(16.dp)) {
                                     Text("Clear history (${history.size})", color = if (history.isEmpty()) SettingsMuted else Color.White, fontSize = (14f * s).sp)
+                                }
+                            }
+                            item {
+                                Box(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                        .background(SettingsCard).clickable(onClick = onClearBrowsingData)
+                                        .padding(16.dp)
+                                ) {
+                                    Text(
+                                        "Clear cookies, cache & history",
+                                        color = Color(0xFFFF7B7B),
+                                        fontSize = (14f * s).sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
                                 }
                             }
                         }

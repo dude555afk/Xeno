@@ -5,6 +5,7 @@ import android.net.Uri
 import android.view.View
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -273,16 +274,16 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
         }
     }
 
-    BackHandler(enabled = customFullscreenView != null) { pool.onHideCustomView?.invoke() }
-
-    BackHandler(enabled = screen != CoreScreen.HOME || searchVisible) {
-        if (searchVisible) {
-            searchVisible = false
-            searchCreatesNewTab = false
-            searchInitialQuery = ""
-            searchOriginTab = null
-        } else {
-            when (screen) {
+    BackHandler(enabled = screen != CoreScreen.HOME || searchVisible || settingsVisible) {
+        when {
+            settingsVisible -> settingsVisible = false
+            searchVisible -> {
+                searchVisible = false
+                searchCreatesNewTab = false
+                searchInitialQuery = ""
+                searchOriginTab = null
+            }
+            else -> when (screen) {
                 CoreScreen.TABS -> {
                     screen = if (activeTab?.url.isNullOrBlank()) CoreScreen.HOME else CoreScreen.BROWSER
                 }
@@ -293,6 +294,8 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             }
         }
     }
+
+    BackHandler(enabled = customFullscreenView != null) { pool.onHideCustomView?.invoke() }
 
     fun openSearchFromHome() {
         searchCreatesNewTab = true
@@ -481,6 +484,12 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             onClearHistory = {
                 history.clear()
                 scope.launch(Dispatchers.IO) { store.saveHistory(emptyList()) }
+            },
+            onClearBrowsingData = {
+                pool.clearBrowsingData()
+                history.clear()
+                scope.launch(Dispatchers.IO) { store.saveHistory(emptyList()) }
+                Toast.makeText(context, "Cleared cookies, cache & history", Toast.LENGTH_SHORT).show()
             },
             onToggleBookmark = { url, title ->
                 val idx = bookmarks.indexOfFirst { it.url == url }

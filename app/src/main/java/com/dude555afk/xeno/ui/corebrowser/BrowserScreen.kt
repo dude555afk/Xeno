@@ -63,6 +63,8 @@ import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
@@ -437,15 +439,30 @@ private fun PageActionSheetContent(
                     .clickable(onClick = onEditUrl),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    host,
-                    color = Color.White,
-                    fontSize = (15f * s).sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    val scheme = Uri.parse(snapshot.url).scheme?.lowercase()
+                    if (scheme == "https" || scheme == "http") {
+                        Icon(
+                            imageVector = if (scheme == "https") Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = if (scheme == "https") "Secure connection" else "Insecure connection",
+                            tint = if (scheme == "https") Color(0xFF1CC9F6) else Color(0xFFFF9F68),
+                            modifier = Modifier.size((15f * s).dp)
+                        )
+                        Spacer(Modifier.width((6f * s).dp))
+                    }
+                    Text(
+                        host,
+                        color = Color.White,
+                        fontSize = (15f * s).sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
             Box(
                 modifier = Modifier
