@@ -58,10 +58,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +77,7 @@ private val SearchPillColor = Color(0xFF4F5052)
 fun SearchBottomSheet(
     visible: Boolean,
     s: Float,
+    initialQuery: String = "",
     peekingTab: CoreTab?,
     peekingSnapshot: ImageBitmap?,
     recentTabs: List<CoreTab>,
@@ -83,15 +86,15 @@ fun SearchBottomSheet(
     onSelectRecent: (CoreTab) -> Unit,
     onSubmit: (String) -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(TextFieldValue("")) }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val backdropInteractionSource = remember { MutableInteractionSource() }
     val filteredRecentTabs = recentTabs.filter { it.url.isNotBlank() }.reversed()
 
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, initialQuery) {
         if (visible) {
-            query = ""
+            query = TextFieldValue(initialQuery, TextRange(0, initialQuery.length))
             delay(40)
             focusRequester.requestFocus()
             keyboard?.show()
@@ -260,7 +263,7 @@ fun SearchBottomSheet(
                             ),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
-                                    val value = query.trim()
+                                    val value = query.text.trim()
                                     if (value.isNotEmpty()) {
                                         keyboard?.hide()
                                         onSubmit(resolveSearchTarget(value))
@@ -269,7 +272,7 @@ fun SearchBottomSheet(
                             ),
                             decorationBox = { innerTextField ->
                                 Box {
-                                    if (query.isEmpty()) {
+                                    if (query.text.isEmpty()) {
                                         Text(
                                             "Search...",
                                             color = Color.White.copy(alpha = 0.62f),
@@ -282,8 +285,8 @@ fun SearchBottomSheet(
                             }
                         )
 
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
+                        if (query.text.isNotEmpty()) {
+                            IconButton(onClick = { query = TextFieldValue("") }) {
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "Clear",
@@ -306,7 +309,7 @@ fun SearchBottomSheet(
                         }
                     }
 
-                    if (query.isBlank() && filteredRecentTabs.isEmpty()) {
+                    if (query.text.isBlank() && filteredRecentTabs.isEmpty()) {
                         Text(
                             "Your recent pages will appear here",
                             color = Color.White.copy(alpha = 0.45f),
@@ -316,7 +319,7 @@ fun SearchBottomSheet(
                                 vertical = (24f * s).dp
                             )
                         )
-                    } else if (query.isBlank()) {
+                    } else if (query.text.isBlank()) {
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -369,7 +372,7 @@ fun SearchBottomSheet(
                                 .height((68f * s).dp)
                                 .clickable {
                                     keyboard?.hide()
-                                    onSubmit(resolveSearchTarget(query))
+                                    onSubmit(resolveSearchTarget(query.text))
                                 }
                                 .padding(horizontal = (30f * s).dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -380,7 +383,7 @@ fun SearchBottomSheet(
                                 tint = Color.White.copy(alpha = 0.82f)
                             )
                             Text(
-                                text = query,
+                                text = query.text,
                                 color = Color.White,
                                 fontSize = (16f * s).sp,
                                 maxLines = 1,
