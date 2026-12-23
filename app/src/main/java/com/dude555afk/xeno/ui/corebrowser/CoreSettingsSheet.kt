@@ -12,11 +12,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,28 +28,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.BookmarkRemove
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -77,18 +73,18 @@ import com.dude555afk.xeno.core.browser.CoreSearchEngine
 import com.dude555afk.xeno.core.browser.CoreSettings
 import com.dude555afk.xeno.core.browser.HistoryEntry
 
-private val ArcBg = Color(0xFF1A1B1F)
-private val ArcGroup = Color(0xFF25262B)
-private val ArcDivider = Color.White.copy(alpha = 0.06f)
+private val ArcBg = Color(0xFF141418)
+private val ArcSurface = Color(0xFF1F2026)
 private val ArcText = Color.White
-private val ArcMuted = Color(0xFFA4A5A8)
-private val ArcToggleOn = Color(0xFF6858FF)
-private val ArcToggleOff = Color(0xFF4A4B52)
+private val ArcMuted = Color(0xFF9C9DA4)
+private val ArcToggleOn = Color(0xFF6B5BFF)
+private val ArcToggleOffBorder = Color(0xFF7B7C86)
+private val ArcToggleOffTrack = Color(0xFF282930)
 private val ArcDanger = Color(0xFFFF6B6B)
 
 private enum class SettingsPage(val title: String) {
-    MAIN("Settings"),
-    ENGINE("Search engine"),
+    MAIN("App Settings"),
+    ENGINE("Search Engines"),
     HISTORY("History"),
     BOOKMARKS("Bookmarks")
 }
@@ -134,12 +130,12 @@ fun CoreSettingsSheet(
                 .navigationBarsPadding()
                 .clickable(enabled = false) {}
         ) {
-            // Top bar
+            // Dedicated top back-arrow row (matches Arc Search)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(52.dp)
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = {
@@ -150,18 +146,12 @@ fun CoreSettingsSheet(
                     }
                 }) {
                     Icon(
-                        imageVector = if (page == SettingsPage.MAIN) Icons.Rounded.Close else Icons.Rounded.ArrowBack,
-                        contentDescription = if (page == SettingsPage.MAIN) "Close" else "Back",
+                        imageVector = Icons.Rounded.ArrowBack,
+                        contentDescription = "Back",
                         tint = ArcText
                     )
                 }
-                Text(
-                    text = page.title,
-                    color = ArcText,
-                    fontSize = (20f * s).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f).padding(start = 4.dp)
-                )
+                Spacer(Modifier.weight(1f))
                 if (page == SettingsPage.HISTORY && history.isNotEmpty()) {
                     TextButton(onClick = onClearHistory) {
                         Text(
@@ -174,15 +164,24 @@ fun CoreSettingsSheet(
                 }
             }
 
+            // Large bold page title directly below back arrow
+            Text(
+                text = page.title,
+                color = ArcText,
+                fontSize = (28f * s).sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+            )
+
             AnimatedContent(
                 targetState = page,
                 transitionSpec = {
                     val forward = targetState != SettingsPage.MAIN
-                    val enter = slideInHorizontally(tween(200)) { if (forward) it / 6 else -it / 6 } + fadeIn(tween(180))
-                    val exit = slideOutHorizontally(tween(160)) { if (forward) -it / 6 else it / 6 } + fadeOut(tween(140))
+                    val enter = slideInHorizontally(tween(200)) { if (forward) it / 6 else -it / 6 } + fadeIn(tween(160))
+                    val exit = slideOutHorizontally(tween(160)) { if (forward) -it / 6 else it / 6 } + fadeOut(tween(130))
                     enter togetherWith exit
                 },
-                label = "settings-subpage",
+                label = "arc-settings-page",
                 modifier = Modifier.weight(1f).fillMaxWidth()
             ) { currentPage ->
                 when (currentPage) {
@@ -191,68 +190,79 @@ fun CoreSettingsSheet(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .padding(bottom = 32.dp)
                         ) {
-                            SectionLabel("GENERAL")
-                            GroupCard {
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Search,
-                                    title = "Search engine",
-                                    trailingText = settings.searchEngine.label,
-                                    onClick = { page = SettingsPage.ENGINE }
-                                )
-                                RowDivider()
-                                SettingsToggleRow(
-                                    icon = Icons.Rounded.Restore,
-                                    title = "Restore tabs on launch",
-                                    checked = settings.restoreSession,
-                                    onToggle = { onUpdateSettings(settings.copy(restoreSession = it)) }
-                                )
-                            }
+                            Spacer(Modifier.height(10.dp))
+                            ArcSectionHeader("Defaults")
+                            ArcFlatRow(
+                                icon = Icons.Outlined.Search,
+                                title = "Search Engines",
+                                subtitle = settings.searchEngine.label,
+                                onClick = { page = SettingsPage.ENGINE }
+                            )
 
-                            Spacer(Modifier.height(22.dp))
-                            SectionLabel("LIBRARY")
-                            GroupCard {
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.History,
-                                    title = "History",
-                                    trailingText = if (history.isEmpty()) null else history.size.toString(),
-                                    onClick = { page = SettingsPage.HISTORY }
-                                )
-                                RowDivider()
-                                SettingsNavRow(
-                                    icon = Icons.Rounded.Bookmark,
-                                    title = "Bookmarks",
-                                    trailingText = if (bookmarks.isEmpty()) null else bookmarks.size.toString(),
-                                    onClick = { page = SettingsPage.BOOKMARKS }
-                                )
-                            }
+                            Spacer(Modifier.height(18.dp))
+                            ArcSectionHeader("Storage")
+                            ArcFlatRow(
+                                icon = Icons.Outlined.History,
+                                title = "History",
+                                subtitle = if (history.isEmpty()) "No items" else "${history.size} visited",
+                                onClick = { page = SettingsPage.HISTORY }
+                            )
+                            ArcFlatRow(
+                                icon = Icons.Outlined.BookmarkBorder,
+                                title = "Bookmarks",
+                                subtitle = if (bookmarks.isEmpty()) "No items" else "${bookmarks.size} saved",
+                                onClick = { page = SettingsPage.BOOKMARKS }
+                            )
+                            ArcFlatRow(
+                                icon = Icons.Outlined.DeleteOutline,
+                                title = "Clear Browsing Data",
+                                subtitle = "Cookies, cache & history",
+                                onClick = onClearBrowsingData
+                            )
 
-                            Spacer(Modifier.height(22.dp))
-                            SectionLabel("PRIVACY & DATA")
-                            GroupCard {
-                                SettingsToggleRow(
-                                    icon = Icons.Rounded.Shield,
-                                    title = "Ad Shield by default",
-                                    checked = settings.adBlockByDefault,
-                                    onToggle = { onUpdateSettings(settings.copy(adBlockByDefault = it)) }
+                            Spacer(Modifier.height(18.dp))
+                            ArcSectionHeader("Options")
+                            ArcFlatToggleRow(
+                                icon = Icons.Outlined.Restore,
+                                title = "Restore Tabs on Launch",
+                                checked = settings.restoreSession,
+                                onToggle = { onUpdateSettings(settings.copy(restoreSession = it)) }
+                            )
+                            ArcFlatToggleRow(
+                                icon = Icons.Outlined.Shield,
+                                title = "Ad Shield by Default",
+                                checked = settings.adBlockByDefault,
+                                onToggle = { onUpdateSettings(settings.copy(adBlockByDefault = it)) }
+                            )
+                            ArcFlatToggleRow(
+                                icon = Icons.Outlined.Visibility,
+                                title = "Save Browsing History",
+                                checked = settings.saveHistory,
+                                onToggle = { onUpdateSettings(settings.copy(saveHistory = it)) }
+                            )
+
+                            Spacer(Modifier.height(18.dp))
+                            ArcSectionHeader("About")
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = "Xeno Version",
+                                    color = ArcText,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                                RowDivider()
-                                SettingsToggleRow(
-                                    icon = Icons.Rounded.Visibility,
-                                    title = "Save browsing history",
-                                    checked = settings.saveHistory,
-                                    onToggle = { onUpdateSettings(settings.copy(saveHistory = it)) }
-                                )
-                                RowDivider()
-                                SettingsActionRow(
-                                    icon = Icons.Rounded.DeleteOutline,
-                                    title = "Clear cookies, cache & history",
-                                    tint = ArcDanger,
-                                    onClick = onClearBrowsingData
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "Layer 4 Core",
+                                    color = ArcMuted,
+                                    fontSize = 13.sp
                                 )
                             }
-                            Spacer(Modifier.height(28.dp))
                         }
                     }
 
@@ -260,48 +270,47 @@ fun CoreSettingsSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .padding(top = 8.dp)
                         ) {
-                            SectionLabel("DEFAULT ENGINE")
-                            GroupCard {
-                                CoreSearchEngine.entries.forEachIndexed { index, engine ->
-                                    val selected = settings.searchEngine == engine
-                                    val domain = runCatching { Uri.parse(engine.queryPrefix).host?.removePrefix("www.") }.getOrNull().orEmpty()
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                onUpdateSettings(settings.copy(searchEngine = engine))
-                                                page = SettingsPage.MAIN
-                                            }
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                text = engine.label,
-                                                color = ArcText,
-                                                fontSize = 15.sp,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                            )
-                                            if (domain.isNotEmpty()) {
-                                                Text(
-                                                    text = domain,
-                                                    color = ArcMuted,
-                                                    fontSize = 12.sp
-                                                )
-                                            }
+                            CoreSearchEngine.entries.forEach { engine ->
+                                val selected = settings.searchEngine == engine
+                                val domain = runCatching {
+                                    Uri.parse(engine.queryPrefix).host?.removePrefix("www.")
+                                }.getOrNull().orEmpty()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onUpdateSettings(settings.copy(searchEngine = engine))
+                                            page = SettingsPage.MAIN
                                         }
-                                        if (selected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Selected",
-                                                tint = ArcToggleOn,
-                                                modifier = Modifier.size(20.dp)
+                                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = engine.label,
+                                            color = ArcText,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (domain.isNotEmpty()) {
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = domain,
+                                                color = ArcMuted,
+                                                fontSize = 13.sp
                                             )
                                         }
                                     }
-                                    if (index < CoreSearchEngine.entries.lastIndex) RowDivider()
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = ArcToggleOn,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -312,25 +321,21 @@ fun CoreSettingsSheet(
                             .sortedByDescending { it.visitedAt }
                             .filter { it.title.contains(filter, true) || it.url.contains(filter, true) }
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp)
-                        ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 4.dp, bottom = 14.dp)
+                                    .padding(horizontal = 20.dp, vertical = 10.dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(ArcGroup)
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .background(ArcSurface)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Search,
+                                    imageVector = Icons.Outlined.Search,
                                     contentDescription = null,
                                     tint = ArcMuted,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 BasicTextField(
@@ -362,82 +367,60 @@ fun CoreSettingsSheet(
                             }
 
                             if (filtered.isEmpty()) {
-                                EmptyLibraryState(
-                                    icon = Icons.Rounded.History,
+                                ArcEmptyState(
+                                    icon = Icons.Outlined.History,
                                     label = if (filter.isBlank()) "No browsing history yet" else "No matching history"
                                 )
                             } else {
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(ArcGroup)
-                                ) {
-                                    itemsIndexed(
+                                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    items(
                                         items = filtered,
-                                        key = { _, entry -> "${entry.url}-${entry.visitedAt}" }
-                                    ) { index, entry ->
-                                        LibraryEntryRow(
+                                        key = { entry -> "${entry.url}-${entry.visitedAt}" }
+                                    ) { entry ->
+                                        ArcEntryRow(
                                             title = entry.title,
                                             url = entry.url,
                                             onOpen = { onOpenUrl(entry.url) },
                                             onRemove = { onRemoveHistory(entry) }
                                         )
-                                        if (index < filtered.lastIndex) RowDivider()
                                     }
                                 }
-                                Spacer(Modifier.height(16.dp))
                             }
                         }
                     }
 
                     SettingsPage.BOOKMARKS -> {
                         val currentSaved = bookmarks.any { it.url == activeUrl }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp)
-                        ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
                             if (activeUrl.startsWith("http")) {
-                                GroupCard {
-                                    SettingsActionRow(
-                                        icon = if (currentSaved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
-                                        title = if (currentSaved) "Remove current bookmark" else "Bookmark current page",
-                                        tint = if (currentSaved) ArcDanger else ArcText,
-                                        onClick = { onToggleBookmark(activeUrl, activeTitle.ifBlank { activeUrl }) }
-                                    )
-                                }
-                                Spacer(Modifier.height(16.dp))
+                                ArcFlatRow(
+                                    icon = if (currentSaved) Icons.Rounded.BookmarkRemove else Icons.Rounded.BookmarkAdd,
+                                    title = if (currentSaved) "Remove Current Bookmark" else "Bookmark Current Page",
+                                    subtitle = runCatching { Uri.parse(activeUrl).host?.removePrefix("www.") }.getOrNull(),
+                                    onClick = { onToggleBookmark(activeUrl, activeTitle.ifBlank { activeUrl }) }
+                                )
+                                Spacer(Modifier.height(8.dp))
                             }
 
                             if (bookmarks.isEmpty()) {
-                                EmptyLibraryState(
-                                    icon = Icons.Rounded.Bookmark,
+                                ArcEmptyState(
+                                    icon = Icons.Outlined.BookmarkBorder,
                                     label = "No bookmarks yet"
                                 )
                             } else {
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(ArcGroup)
-                                ) {
-                                    itemsIndexed(
+                                LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    items(
                                         items = bookmarks,
-                                        key = { _, entry -> entry.url }
-                                    ) { index, entry ->
-                                        LibraryEntryRow(
+                                        key = { entry -> entry.url }
+                                    ) { entry ->
+                                        ArcEntryRow(
                                             title = entry.title,
                                             url = entry.url,
                                             onOpen = { onOpenUrl(entry.url) },
                                             onRemove = { onToggleBookmark(entry.url, entry.title) }
                                         )
-                                        if (index < bookmarks.lastIndex) RowDivider()
                                     }
                                 }
-                                Spacer(Modifier.height(16.dp))
                             }
                         }
                     }
@@ -448,78 +431,62 @@ fun CoreSettingsSheet(
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+private fun ArcSectionHeader(text: String) {
     Text(
         text = text,
         color = ArcMuted,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
-        modifier = Modifier.padding(start = 12.dp, bottom = 8.dp)
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
     )
 }
 
 @Composable
-private fun GroupCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(ArcGroup),
-        content = content
-    )
-}
-
-@Composable
-private fun RowDivider() {
-    HorizontalDivider(
-        color = ArcDivider,
-        thickness = 1.dp,
-        modifier = Modifier.padding(start = 52.dp)
-    )
-}
-
-@Composable
-private fun SettingsNavRow(
+private fun ArcFlatRow(
     icon: ImageVector,
     title: String,
-    trailingText: String? = null,
+    subtitle: String? = null,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = ArcText, modifier = Modifier.size(21.dp))
-        Spacer(Modifier.width(15.dp))
-        Text(
-            text = title,
-            color = ArcText,
-            fontSize = 15.sp,
-            modifier = Modifier.weight(1f)
-        )
-        if (!trailingText.isNullOrBlank()) {
-            Text(
-                text = trailingText,
-                color = ArcMuted,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(end = 6.dp)
-            )
-        }
         Icon(
-            imageVector = Icons.Rounded.ChevronRight,
+            imageVector = icon,
             contentDescription = null,
-            tint = ArcMuted,
-            modifier = Modifier.size(20.dp)
+            tint = ArcText,
+            modifier = Modifier.size(22.dp)
         )
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = ArcText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = ArcMuted,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun SettingsToggleRow(
+private fun ArcFlatToggleRow(
     icon: ImageVector,
     title: String,
     checked: Boolean,
@@ -529,59 +496,44 @@ private fun SettingsToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onToggle(!checked) }
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 20.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = ArcText, modifier = Modifier.size(21.dp))
-        Spacer(Modifier.width(15.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = ArcText,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(18.dp))
         Text(
             text = title,
             color = ArcText,
-            fontSize = 15.sp,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
-        ArcPillToggle(checked = checked)
+        ArcSearchToggle(checked = checked)
     }
 }
 
 @Composable
-private fun SettingsActionRow(
-    icon: ImageVector,
-    title: String,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
-        Spacer(Modifier.width(15.dp))
-        Text(
-            text = title,
-            color = tint,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-@Composable
-private fun ArcPillToggle(checked: Boolean) {
+private fun ArcSearchToggle(checked: Boolean) {
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 0.dp,
         animationSpec = spring(stiffness = 460f, dampingRatio = 0.78f),
-        label = "arc-toggle-thumb"
+        label = "arc-search-toggle"
     )
     Box(
         modifier = Modifier
-            .size(width = 48.dp, height = 28.dp)
+            .size(width = 50.dp, height = 30.dp)
             .clip(CircleShape)
-            .background(if (checked) ArcToggleOn else ArcToggleOff)
-            .padding(3.dp),
+            .background(if (checked) ArcToggleOn else ArcToggleOffTrack)
+            .then(
+                if (checked) Modifier
+                else Modifier.border(1.5.dp, ArcToggleOffBorder, CircleShape)
+            )
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Box(
@@ -589,13 +541,13 @@ private fun ArcPillToggle(checked: Boolean) {
                 .offset(x = thumbOffset)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(if (checked) Color(0xFF1A1636) else ArcToggleOffBorder)
         )
     }
 }
 
 @Composable
-private fun EmptyLibraryState(icon: ImageVector, label: String) {
+private fun ArcEmptyState(icon: ImageVector, label: String) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
@@ -604,8 +556,8 @@ private fun EmptyLibraryState(icon: ImageVector, label: String) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = ArcMuted.copy(alpha = 0.6f),
-                modifier = Modifier.size(36.dp)
+                tint = ArcMuted.copy(alpha = 0.55f),
+                modifier = Modifier.size(34.dp)
             )
             Spacer(Modifier.height(10.dp))
             Text(text = label, color = ArcMuted, fontSize = 15.sp)
@@ -614,7 +566,7 @@ private fun EmptyLibraryState(icon: ImageVector, label: String) {
 }
 
 @Composable
-private fun LibraryEntryRow(
+private fun ArcEntryRow(
     title: String,
     url: String,
     onOpen: () -> Unit,
@@ -624,7 +576,7 @@ private fun LibraryEntryRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)
-            .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 20.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -632,6 +584,7 @@ private fun LibraryEntryRow(
                 text = title.ifBlank { url },
                 color = ArcText,
                 fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -639,7 +592,7 @@ private fun LibraryEntryRow(
             Text(
                 text = runCatching { Uri.parse(url).host.orEmpty().removePrefix("www.") }.getOrDefault(""),
                 color = ArcMuted,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
