@@ -6,10 +6,12 @@ import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.net.Uri
 import android.util.LruCache
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -20,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.viewinterop.AndroidView
+import com.dude555afk.xeno.XenoApplication
+import com.dude555afk.xeno.core.blocking.ResourceType
+import com.dude555afk.xeno.core.engine.XenoInjector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,7 +33,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 data class CoreTab(
     val id: Long,
@@ -45,7 +53,9 @@ data class PageSnapshot(
     val canGoBack: Boolean = false,
     val canGoForward: Boolean = false,
     val favicon: Bitmap? = null,
-    val desktopSite: Boolean = false
+    val desktopSite: Boolean = false,
+    val adBlockEnabled: Boolean = true,
+    val blockedCount: Int = 0
 )
 
 /** Owns WebViews independently from Compose chrome and overlay state. */
@@ -53,6 +63,7 @@ data class PageSnapshot(
 class WebViewPool(context: Context) {
     private var activityContext = context
     private val appContext = context.applicationContext
+    private val filters = (appContext as? XenoApplication)?.filters
     private val thumbDir = File(appContext.cacheDir, "tab_thumbs").apply { mkdirs() }
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val webContexts = HashMap<Long, MutableContextWrapper>()
@@ -62,6 +73,10 @@ class WebViewPool(context: Context) {
     private val _tabSnapshots = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val tabSnapshots: StateFlow<Map<String, ImageBitmap>> = _tabSnapshots.asStateFlow()
     private val desktopSites = HashMap<Long, Boolean>()
+    private val currentDocUrls = ConcurrentHashMap<Long, String>()
+    private val blockedCounts = ConcurrentHashMap<Long, AtomicInteger>()
+    @Volatile
+    private var adBlockEnabled = true
     private val _snapshots = MutableStateFlow<Map<Long, PageSnapshot>>(emptyMap())
     val snapshots: StateFlow<Map<Long, PageSnapshot>> = _snapshots.asStateFlow()
     var onScrollDelta: ((tabId: Long, dy: Int) -> Unit)? = null
@@ -92,14 +107,55 @@ class WebViewPool(context: Context) {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
 
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest): WebResourceResponse? {
+                    if (!adBlockEnabled || filters == null) return null
+                    val docUrl = currentDocUrls[tabId].orEmpty()
+                    if (docUrl.isBlank()) return null
+                    val reqUri = request.url ?: return null
+                    val reqUrl = reqUri.toString()
+                    if (reqUrl.isBlank()) return null
+                    val docHost = runCatching {
+                        Uri.parse(docUrl).host?.lowercase()?.removePrefix("www.") ?: ""
+                    }.getOrDefault("")
+                    val reqHost = reqUri.host?.lowercase()?.removePrefix("www.") ?: ""
+                    val thirdParty = docHost.isNotEmpty() && reqHost.isNotEmpty() &&
+                        reqHost != docHost && !reqHost.endsWith(".$docHost") && !docHost.endsWith(".$reqHost")
+                    val type = ResourceType.fromRequest(request)
+                    if (filters.shouldBlock(reqUrl, docUrl, type, thirdParty)) {
+                        val count = blockedCounts.getOrPut(tabId) { AtomicInteger(0) }.incrementAndGet()
+                        _snapshots.update { current ->
+                            val old = current[tabId] ?: PageSnapshot()
+                            current + (tabId to old.copy(blockedCount = count, adBlockEnabled = adBlockEnabled))
+                        }
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            ByteArrayInputStream(ByteArray(0))
+                        ).apply { setStatusCodeAndReasonPhrase(200, "OK") }
+                    }
+                    return null
+                }
+
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                     clearSnapshot(tabId.toString())
+                    currentDocUrls[tabId] = url
+                    blockedCounts[tabId] = AtomicInteger(0)
                     publish(tabId, view) {
-                        copy(url = url, title = view.title.orEmpty(), progress = 0f, loading = true, favicon = favicon)
+                        copy(
+                            url = url,
+                            title = view.title.orEmpty(),
+                            progress = 0f,
+                            loading = true,
+                            favicon = favicon,
+                            blockedCount = 0
+                        )
                     }
+                    injectCosmeticAndPopups(view, url)
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
+                    currentDocUrls[tabId] = url
+                    injectCosmeticAndPopups(view, url)
                     publish(tabId, view) {
                         copy(url = url, title = view.title.orEmpty(), progress = 1f, loading = false)
                     }
@@ -131,15 +187,43 @@ class WebViewPool(context: Context) {
         return view
     }
 
+    private fun injectCosmeticAndPopups(view: WebView, url: String) {
+        if (!adBlockEnabled || filters == null || url.isBlank()) return
+        val script = XenoInjector.script(
+            documentUrl = url,
+            cosmeticSelectors = filters.cosmeticFor(url),
+            redirectPopups = true
+        )
+        if (script != null) {
+            runCatching { view.evaluateJavascript(script, null) }
+        }
+    }
+
     private fun publish(tabId: Long, view: WebView, transform: PageSnapshot.() -> PageSnapshot) {
+        val count = blockedCounts[tabId]?.get() ?: 0
         _snapshots.update { current ->
             val old = current[tabId] ?: PageSnapshot()
             current + (tabId to transform(old).copy(
                 canGoBack = view.canGoBack(),
                 canGoForward = view.canGoForward(),
-                desktopSite = desktopSites[tabId] == true
+                desktopSite = desktopSites[tabId] == true,
+                adBlockEnabled = adBlockEnabled,
+                blockedCount = count
             ))
         }
+    }
+
+    fun setAdBlockEnabled(tabId: Long, enabled: Boolean) {
+        adBlockEnabled = enabled
+        _snapshots.update { current ->
+            current.mapValues { (id, snap) ->
+                snap.copy(
+                    adBlockEnabled = enabled,
+                    blockedCount = if (enabled) (blockedCounts[id]?.get() ?: snap.blockedCount) else 0
+                )
+            }
+        }
+        views[tabId]?.reload()
     }
 
     fun updateActivityContext(context: Context) {
@@ -151,6 +235,8 @@ class WebViewPool(context: Context) {
 
     fun navigate(tabId: Long, url: String) {
         clearSnapshot(tabId.toString())
+        currentDocUrls[tabId] = url
+        blockedCounts[tabId] = AtomicInteger(0)
         obtain(tabId).loadUrl(url)
     }
 
@@ -254,6 +340,8 @@ class WebViewPool(context: Context) {
         clearSnapshot(tabId.toString())
         zoomLevels.remove(tabId)
         desktopSites.remove(tabId)
+        currentDocUrls.remove(tabId)
+        blockedCounts.remove(tabId)
         webContexts.remove(tabId)
         _snapshots.update { it - tabId }
     }

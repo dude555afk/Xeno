@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.Icon
@@ -72,12 +73,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,6 +102,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -163,7 +168,7 @@ fun BrowserScreen(
     var findQuery by remember(tabId) { mutableStateOf("") }
     var dockHidden by remember(tabId) { mutableStateOf(false) }
     val density = LocalDensity.current
-    val fullDockHidePx = with(density) { (85f * s).dp.toPx() } + WindowInsets.navigationBars.getBottom(density).toFloat()
+    var dockHeightPx by remember { mutableFloatStateOf(0f) }
     val dockOffset = remember { Animatable(0f) }
 
     DisposableEffect(pool, tabId) {
@@ -175,8 +180,10 @@ fun BrowserScreen(
         }
         onDispose { pool.onScrollDelta = null }
     }
-    LaunchedEffect(dockHidden, fullDockHidePx) {
-        dockOffset.animateTo(if (dockHidden) fullDockHidePx else 0f, tween(220, easing = FastOutSlowInEasing))
+    LaunchedEffect(dockHidden, dockHeightPx) {
+        if (dockHeightPx > 0f) {
+            dockOffset.animateTo(if (dockHidden) dockHeightPx else 0f, tween(220, easing = FastOutSlowInEasing))
+        }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding()) {
@@ -227,6 +234,7 @@ fun BrowserScreen(
         }
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { dockHeightPx = it.height.toFloat() }
                 .graphicsLayer { translationY = dockOffset.value }
         ) {
             CoreBottomDock(
@@ -621,6 +629,60 @@ private fun PageActionSheetContent(
                 icon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
                 onClick = { pool.reload(tabId); onDismiss() },
                 modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height((14f * s).dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape((18f * s).dp))
+                .background(Color(0xFF393A3F))
+                .clickable {
+                    pool.setAdBlockEnabled(tabId, !snapshot.adBlockEnabled)
+                }
+                .padding(horizontal = (14f * s).dp, vertical = (12f * s).dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy((10f * s).dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = if (snapshot.adBlockEnabled) Color(0xFF1CC9F6) else Color(0xFF9EA2AB),
+                    modifier = Modifier.size((20f * s).dp)
+                )
+                Column {
+                    Text(
+                        text = "Ad Shield",
+                        color = Color.White,
+                        fontSize = (15f * s).sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (snapshot.adBlockEnabled) {
+                            "${snapshot.blockedCount} blocked on page"
+                        } else {
+                            "Paused — tap to enable"
+                        },
+                        color = Color(0xFFE2E3E5),
+                        fontSize = (12f * s).sp
+                    )
+                }
+            }
+            Switch(
+                checked = snapshot.adBlockEnabled,
+                onCheckedChange = { pool.setAdBlockEnabled(tabId, it) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color(0xFF141820),
+                    checkedTrackColor = Color(0xFF1CC9F6),
+                    uncheckedThumbColor = Color(0xFFE2E3E5),
+                    uncheckedTrackColor = Color(0xFF565961)
+                )
             )
         }
 
