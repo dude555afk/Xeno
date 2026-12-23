@@ -117,6 +117,7 @@ private fun completeHost(typed: String, tabHosts: List<String>): String? {
 fun SearchBottomSheet(
     visible: Boolean,
     s: Float,
+    searchEnginePrefix: String = "https://duckduckgo.com/?q=",
     initialQuery: String = "",
     peekingTab: CoreTab?,
     peekingSnapshot: ImageBitmap?,
@@ -354,7 +355,7 @@ fun SearchBottomSheet(
                                     val value = query.text.trim()
                                     if (value.isNotEmpty()) {
                                         keyboard?.hide()
-                                        onSubmit(resolveSearchTarget(value))
+                                        onSubmit(resolveSearchTarget(value, searchEnginePrefix))
                                     }
                                 }
                             ),
@@ -410,7 +411,7 @@ fun SearchBottomSheet(
                                         val resolved = clipboardHint?.takeIf { it.isNotEmpty() } ?: readClipboardUrl()
                                         if (resolved != null) {
                                             keyboard?.hide()
-                                            onSubmit(resolveSearchTarget(resolved))
+                                            onSubmit(resolveSearchTarget(resolved, searchEnginePrefix))
                                         } else {
                                             clipboardHint = null
                                         }
@@ -586,7 +587,7 @@ fun SearchBottomSheet(
                                         .height((64f * s).dp)
                                         .clickable {
                                             keyboard?.hide()
-                                            onSubmit(resolveSearchTarget(query.text))
+                                            onSubmit(resolveSearchTarget(query.text, searchEnginePrefix))
                                         }
                                         .padding(horizontal = (8f * s).dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -649,7 +650,7 @@ fun SearchBottomSheet(
     }
 }
 
-fun resolveSearchTarget(input: String): String {
+fun resolveSearchTarget(input: String, searchEnginePrefix: String = "https://duckduckgo.com/?q="): String {
     val text = input.trim()
     if (text.isEmpty()) return ""
     val candidate = if (text.startsWith("http://", true) || text.startsWith("https://", true)) {
@@ -664,6 +665,6 @@ fun resolveSearchTarget(input: String): String {
         !host.isNullOrBlank() &&
         (host.contains('.') || host == "localhost" || host.startsWith("192.168.") || host.startsWith("10."))
     return if (looksLikeUrl) candidate else {
-        "https://duckduckgo.com/?q=" + Uri.encode(text)
+        searchEnginePrefix + Uri.encode(text)
     }
 }
