@@ -1,6 +1,8 @@
 package com.dude555afk.xeno.ui.corebrowser
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -90,7 +92,8 @@ fun HomeScreen(
     hasTabs: Boolean = true,
     onOpenTabs: () -> Unit,
     onNewSearch: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    onVoiceSearch: () -> Unit = {}
 ) {
     Box(Modifier.fillMaxSize()) {
         AmbientMeshBackdrop()
@@ -102,6 +105,7 @@ fun HomeScreen(
             onOpenTabs = onOpenTabs,
             onNewSearch = onNewSearch,
             onRightAction = onSettings,
+            onVoiceSearch = onVoiceSearch,
             modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
@@ -127,6 +131,7 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                     val gestureScope = this
                     val tracker = VelocityTracker()
                     var spinJob: Job? = null
+                    var returnJob: Job? = null
                     var startAngle = 0f
                     var lastTouchAngle = 0f
                     var accumulatedDragRadians = 0f
@@ -134,67 +139,75 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                     var ty = 0f
 
                     fun finishDrag(omega0Deg: Float) {
-                        spinJob = gestureScope.launch {
-                            rotation.snapTo(dragRotation)
+                        returnJob?.cancel()
+                        returnJob = gestureScope.launch {
+                            offsetX.snapTo(dragTranslationX)
+                            offsetY.snapTo(dragTranslationY)
                             isDragging = false
                             coroutineScope {
                                 launch {
-                                    offsetX.snapTo(dragTranslationX)
                                     offsetX.animateTo(
                                         0f,
                                         spring(stiffness = 260f, dampingRatio = 0.68f)
                                     )
                                 }
                                 launch {
-                                    offsetY.snapTo(dragTranslationY)
                                     offsetY.animateTo(
                                         0f,
                                         spring(stiffness = 260f, dampingRatio = 0.68f)
                                     )
                                 }
-
-                                val spinStart = rotation.value
-                                var elapsedSec = 0f
-                                var lastFrame = 0L
-                                var lastBoundary = floor(spinStart / 45f).toInt()
-                                while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
-                                    val frame = withFrameNanos { it }
-                                    if (lastFrame != 0L) {
-                                        elapsedSec += (frame - lastFrame) / 1_000_000_000f
-                                    }
-                                    lastFrame = frame
-                                    val angle = spinStart + (omega0Deg / 1.15f) *
-                                        (1f - exp(-1.15f * elapsedSec))
-                                    rotation.snapTo(angle)
-                                    val boundary = floor(angle / 45f).toInt()
-                                    val step = if (boundary >= lastBoundary) 1 else -1
-                                    while (lastBoundary != boundary) {
-                                        lastBoundary += step
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                }
-
-                                // Always finish upright, even when the release speed is below threshold.
-                                rotation.animateTo(
-                                    (rotation.value / 360f).roundToInt() * 360f,
-                                    animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
-                                )
                             }
                         }
-                    }
 
+                        spinJob?.cancel()
+                        spinJob = gestureScope.launch {
+                            rotation.snapTo(dragRotation)
+                            isDragging = false
+
+                            val spinStart = rotation.value
+                            var elapsedSec = 0f
+                            var lastFrame = 0L
+                            var lastBoundary = floor(spinStart / 45f).toInt()
+                            while (abs(omega0Deg * exp(-1.15f * elapsedSec)) >= 20.05f) {
+                                val frame = withFrameNanos { it }
+                                if (lastFrame != 0L) {
+                                    elapsedSec += (frame - lastFrame) / 1_000_000_000f
+                                }
+                                lastFrame = frame
+                                val angle = spinStart + (omega0Deg / 1.15f) *
+                                    (1f - exp(-1.15f * elapsedSec))
+                                rotation.snapTo(angle)
+                                val boundary = floor(angle / 45f).toInt()
+                                val step = if (boundary >= lastBoundary) 1 else -1
+                                while (lastBoundary != boundary) {
+                                    lastBoundary += step
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+
+                            // Always snap upright, even when the release speed is below threshold.
+                            val nearestUpright = (rotation.value / 360f).roundToInt() * 360f
+                            rotation.animateTo(
+                                nearestUpright,
+                                animationSpec = spring(stiffness = 220f, dampingRatio = 0.74f)
+                            )
+                        }
+                    }
                     detectDragGestures(
                         onDragStart = { point ->
                             spinJob?.cancel()
                             spinJob = null
+                            returnJob?.cancel()
+                            returnJob = null
                             tracker.resetTracking()
                             tracker.addPosition(android.os.SystemClock.uptimeMillis(), point)
                             startAngle = rotation.value
                             dragTranslationX = offsetX.value
                             dragTranslationY = offsetY.value
                             dragRotation = startAngle
-                            tx = point.x - size.width * 0.5f
-                            ty = point.y - size.height * 0.53f
+                            tx = point.x - (size.width * 0.5f + dragTranslationX)
+                            ty = point.y - (size.height * 0.53f + dragTranslationY)
                             lastTouchAngle = atan2(ty, tx)
                             accumulatedDragRadians = 0f
                             isDragging = true
@@ -203,8 +216,8 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
                             tracker.addPosition(change.uptimeMillis, change.position)
                             dragTranslationX += dragAmount.x
                             dragTranslationY += dragAmount.y
-                            tx = change.position.x - size.width * 0.5f
-                            ty = change.position.y - size.height * 0.53f
+                            tx = change.position.x - (size.width * 0.5f + dragTranslationX)
+                            ty = change.position.y - (size.height * 0.53f + dragTranslationY)
                             val touchAngle = atan2(ty, tx)
                             var deltaRadians = touchAngle - lastTouchAngle
                             if (deltaRadians > PI) deltaRadians -= 2f * PI.toFloat()
@@ -234,6 +247,7 @@ fun ArcStarburstLogo(s: Float, modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CoreBottomDock(
     s: Float,
@@ -243,10 +257,12 @@ fun CoreBottomDock(
     onNewSearch: () -> Unit,
     onRightAction: () -> Unit,
     onSwipeTab: (Int) -> Unit = {},
+    onVoiceSearch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { (72f * s).dp.toPx() }
+    val haptics = LocalHapticFeedback.current
     var dragDistance by remember { mutableFloatStateOf(0f) }
     val dockTilt by animateFloatAsState(
         targetValue = if (browserMode) (-dragDistance / swipeThresholdPx * 15f).coerceIn(-15f, 12f) else 0f,
@@ -315,7 +331,13 @@ fun CoreBottomDock(
                     if (browserMode) Color(0xFF4A4E59) else DockPlus,
                     RoundedCornerShape((27.5f * s).dp)
                 )
-                .clickable(onClick = onNewSearch),
+                .combinedClickable(
+                    onClick = onNewSearch,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onVoiceSearch()
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
