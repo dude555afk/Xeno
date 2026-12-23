@@ -45,8 +45,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PushPin
@@ -85,7 +87,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dude555afk.xeno.core.browser.BookmarkEntry
 import com.dude555afk.xeno.core.browser.CoreTab
+import com.dude555afk.xeno.core.browser.HistoryEntry
 import kotlinx.coroutines.delay
 
 private val SheetColor = Color(0xFF2D2E32)
@@ -122,6 +126,8 @@ fun SearchBottomSheet(
     peekingTab: CoreTab?,
     peekingSnapshot: ImageBitmap?,
     recentTabs: List<CoreTab>,
+    history: List<HistoryEntry> = emptyList(),
+    bookmarks: List<BookmarkEntry> = emptyList(),
     pinnedTabs: List<CoreTab> = emptyList(),
     onDismiss: () -> Unit,
     onVoiceSearch: () -> Unit,
@@ -138,8 +144,9 @@ fun SearchBottomSheet(
     val keyboard = LocalSoftwareKeyboardController.current
     val backdropInteractionSource = remember { MutableInteractionSource() }
     val filteredRecentTabs = recentTabs.filter { it.url.isNotBlank() }.reversed()
-    val tabHosts = remember(recentTabs, pinnedTabs) {
-        (pinnedTabs + recentTabs).mapNotNull { hostOfUrl(it.url) }.distinct()
+    val tabHosts = remember(recentTabs, pinnedTabs, history, bookmarks) {
+        (pinnedTabs.map { it.url } + recentTabs.map { it.url } + history.map { it.url } + bookmarks.map { it.url })
+            .mapNotNull { hostOfUrl(it) }.distinct()
     }
     val typedText = if (completing) {
         query.text.substring(0, query.selection.min.coerceIn(0, query.text.length))
@@ -574,6 +581,19 @@ fun SearchBottomSheet(
                                     it.url.contains(typedText, ignoreCase = true)
                                 )
                         }.take(3)
+                        val savedSuggestions = buildList {
+                            val seenUrls = mutableSetOf<String>()
+                            bookmarks.forEach { entry ->
+                                if (entry.url.isNotBlank() && seenUrls.add(entry.url) &&
+                                    (entry.title.contains(typedText, true) || entry.url.contains(typedText, true)))
+                                    add(Triple(entry.url, entry.title, true))
+                            }
+                            history.forEach { entry ->
+                                if (entry.url.isNotBlank() && seenUrls.add(entry.url) &&
+                                    (entry.title.contains(typedText, true) || entry.url.contains(typedText, true)))
+                                    add(Triple(entry.url, entry.title, false))
+                            }
+                        }.take(4)
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -639,6 +659,26 @@ fun SearchBottomSheet(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                    }
+                                }
+                            }
+                            items(savedSuggestions, key = { "saved-${it.first}" }) { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().height((60f * s).dp)
+                                        .clickable { keyboard?.hide(); onSubmit(item.first) }
+                                        .padding(horizontal = (8f * s).dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        if (item.third) Icons.Rounded.Bookmark else Icons.Rounded.History,
+                                        contentDescription = if (item.third) "Bookmark" else "History",
+                                        tint = if (item.third) Color(0xFF1CC9F6) else Color.White.copy(alpha = 0.72f)
+                                    )
+                                    Column(Modifier.padding(start = (14f * s).dp)) {
+                                        Text(item.second.ifBlank { item.first }, color = Color.White,
+                                            fontSize = (15f * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.first, color = Color.White.copy(alpha = 0.55f),
+                                            fontSize = (12f * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
