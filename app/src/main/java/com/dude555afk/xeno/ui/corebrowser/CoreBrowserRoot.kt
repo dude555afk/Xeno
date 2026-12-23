@@ -1,7 +1,13 @@
 package com.dude555afk.xeno.ui.corebrowser
 
+import android.content.Intent
 import android.net.Uri
+import android.view.View
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -27,6 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -82,6 +90,48 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     var searchCreatesNewTab by remember { mutableStateOf(false) }
     var searchInitialQuery by remember { mutableStateOf("") }
     var searchOriginTab by remember { mutableStateOf<CoreTab?>(null) }
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var pendingFileChooserCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val fileChooserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val callback = pendingFileChooserCallback
+        pendingFileChooserCallback = null
+        val uris = if (result.resultCode == android.app.Activity.RESULT_OK)
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data) else null
+        callback?.onReceiveValue(uris)
+    }
+    SideEffect {
+        pool.onShowFileChooser = { callback, params ->
+            pendingFileChooserCallback?.onReceiveValue(null)
+            pendingFileChooserCallback = callback
+            val intent = runCatching {
+                params?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                    type = "*/*"
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                }
+            }.getOrNull()
+            if (intent == null) {
+                pendingFileChooserCallback = null
+                callback.onReceiveValue(null)
+                false
+            } else runCatching { fileChooserLauncher.launch(intent) }.isSuccess.also { launched ->
+                if (!launched) {
+                    pendingFileChooserCallback = null
+                    callback.onReceiveValue(null)
+                }
+            }
+        }
+        pool.onShowCustomView = { view, callback ->
+            customViewCallback?.onCustomViewHidden()
+            customFullscreenView = view
+            customViewCallback = callback
+        }
+        pool.onHideCustomView = {
+            customFullscreenView = null
+            customViewCallback?.onCustomViewHidden()
+            customViewCallback = null
+        }
+    }
 
     val snapshots by pool.snapshots.collectAsState()
     val tabSnapshots by pool.tabSnapshots.collectAsState()
@@ -126,7 +176,14 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     }
 
     DisposableEffect(Unit) {
-        onDispose { pool.destroyAll() }
+        onDispose {
+            pendingFileChooserCallback?.onReceiveValue(null)
+            pendingFileChooserCallback = null
+            pool.onShowFileChooser = null
+            pool.onShowCustomView = null
+            pool.onHideCustomView = null
+            pool.destroyAll()
+        }
     }
 
     fun openTabSwitcher() {
@@ -215,6 +272,8 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             submitSearch(resolveSearchTarget(initialUrl, settings.searchEngine.queryPrefix), forceNewTab = true)
         }
     }
+
+    BackHandler(enabled = customFullscreenView != null) { pool.onHideCustomView?.invoke() }
 
     BackHandler(enabled = screen != CoreScreen.HOME || searchVisible) {
         if (searchVisible) {
@@ -340,6 +399,8 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
             visible = searchVisible,
             s = s,
             searchEnginePrefix = settings.searchEngine.queryPrefix,
+            history = history.toList(),
+            bookmarks = bookmarks.toList(),
             initialQuery = searchInitialQuery,
             peekingTab = searchOriginTab,
             peekingSnapshot = searchOriginTab?.let { tabSnapshots[it.id.toString()] },
@@ -429,6 +490,10 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
                 scope.launch(Dispatchers.IO) { store.saveBookmarks(copy) }
             }
         )
+
+        customFullscreenView?.let { fullscreenView ->
+            AndroidView(factory = { fullscreenView }, modifier = Modifier.fillMaxSize().background(Color.Black))
+        }
 
         SnackbarHost(
             hostState = snackbarHostState,

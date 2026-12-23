@@ -2,13 +2,20 @@ package com.dude555afk.xeno.core.browser
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.Environment
 import android.util.LruCache
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.app.DownloadManager
+import android.widget.Toast
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -80,6 +87,9 @@ class WebViewPool(context: Context) {
     private val _snapshots = MutableStateFlow<Map<Long, PageSnapshot>>(emptyMap())
     val snapshots: StateFlow<Map<Long, PageSnapshot>> = _snapshots.asStateFlow()
     var onScrollDelta: ((tabId: Long, dy: Int) -> Unit)? = null
+    var onShowCustomView: ((View, WebChromeClient.CustomViewCallback) -> Unit)? = null
+    var onHideCustomView: (() -> Unit)? = null
+    var onShowFileChooser: ((android.webkit.ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams?) -> Boolean)? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     fun obtain(tabId: Long): WebView {
@@ -104,8 +114,45 @@ class WebViewPool(context: Context) {
             setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                 onScrollDelta?.invoke(tabId, scrollY - oldScrollY)
             }
+            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                runCatching {
+                    val uri = Uri.parse(url)
+                    require(uri.scheme.equals("http", true) || uri.scheme.equals("https", true))
+                    val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                    val request = DownloadManager.Request(uri).apply {
+                        setTitle(fileName)
+                        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                        if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
+                        CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }?.let {
+                            addRequestHeader("Cookie", it)
+                        }
+                    }
+                    val manager = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    manager.enqueue(request)
+                    Toast.makeText(activityContext, "Downloading $fileName", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    runCatching { Toast.makeText(activityContext, "Download failed", Toast.LENGTH_SHORT).show() }
+                }
+            }
             webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    val uri = request.url
+                    return when (uri.scheme?.lowercase()) {
+                        "http", "https", "about", "data", "blob" -> false
+                        else -> {
+                            runCatching {
+                                val target = if (uri.scheme.equals("intent", true)) {
+                                    Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                                } else {
+                                    Intent(Intent.ACTION_VIEW, uri)
+                                }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                view.context.startActivity(target)
+                            }
+                            true
+                        }
+                    }
+                }
 
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest): WebResourceResponse? {
                     if (!adBlockEnabled || filters == null) return null
@@ -162,6 +209,17 @@ class WebViewPool(context: Context) {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                    onShowCustomView?.invoke(view, callback)
+                }
+                override fun onHideCustomView() {
+                    onHideCustomView?.invoke()
+                }
+                override fun onShowFileChooser(
+                    webView: WebView,
+                    filePathCallback: android.webkit.ValueCallback<Array<Uri>>,
+                    fileChooserParams: FileChooserParams
+                ): Boolean = onShowFileChooser?.invoke(filePathCallback, fileChooserParams) ?: false
                 override fun onProgressChanged(view: WebView, newProgress: Int) {
                     publish(tabId, view) {
                         copy(
@@ -228,6 +286,19 @@ class WebViewPool(context: Context) {
     fun setAdBlockEnabled(tabId: Long, enabled: Boolean) {
         setDefaultAdBlockEnabled(enabled)
         views[tabId]?.reload()
+    }
+
+    fun clearBrowsingData() {
+        runCatching {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        }
+        views.values.forEach { view ->
+            runCatching {
+                view.clearCache(true)
+                view.clearHistory()
+            }
+        }
     }
 
     fun updateActivityContext(context: Context) {
