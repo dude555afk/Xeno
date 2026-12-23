@@ -165,9 +165,13 @@ fun CoreBrowserRoot(initialUrl: String? = null) {
     LaunchedEffect(activeTabId, snapshot.url, snapshot.loading, snapshot.title, settings.saveHistory) {
         if (!snapshot.loading && snapshot.url.startsWith("http") && settings.saveHistory) {
             val url = snapshot.url
-            val title = snapshot.title.ifBlank { Uri.parse(url).host?.removePrefix("www.") ?: url }
-            if (history.firstOrNull()?.url != url) {
-                history.removeAll { it.url == url }
+            val host = runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty()
+            val title = snapshot.title.ifBlank { host.ifBlank { url } }
+            val top = history.firstOrNull()
+            val topHost = top?.let { runCatching { Uri.parse(it.url).host?.removePrefix("www.") }.getOrNull().orEmpty() }
+            val sameAsTop = top != null && (top.url == url || (host.isNotBlank() && topHost == host && top.title == title))
+            if (!sameAsTop) {
+                history.removeAll { it.url == url || (host.isNotBlank() && runCatching { Uri.parse(it.url).host?.removePrefix("www.") }.getOrNull() == host && it.title == title) }
                 history.add(0, HistoryEntry(url, title, System.currentTimeMillis()))
                 while (history.size > 300) history.removeAt(history.lastIndex)
                 val copy = history.toList()
